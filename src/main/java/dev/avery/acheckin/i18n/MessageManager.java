@@ -9,9 +9,17 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 public class MessageManager {
+    private static final Pattern SAFE_LANG_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]+$");
+    private static final Set<String> UNTRUSTED_PLACEHOLDERS = Set.of(
+            "%player%", "%admin%", "%error%", "%latest%", "%current%", "%tag%"
+    );
+
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
     private final MiniMessage miniMessage = MiniMessage.miniMessage();
@@ -25,11 +33,23 @@ public class MessageManager {
     }
 
     public void reload() {
-        String lang = configManager.getLanguage();
-        File langFile = new File(plugin.getDataFolder(), "lang/" + lang + ".yml");
-        File fallbackFile = new File(plugin.getDataFolder(), "lang/en_US.yml");
+        String lang = sanitizeLanguageCode(configManager.getLanguage());
+        Path langDir = plugin.getDataFolder().toPath().resolve("lang").toAbsolutePath().normalize();
+        Path langPath = langDir.resolve(lang + ".yml").normalize();
+        if (!langPath.startsWith(langDir)) {
+            langPath = langDir.resolve("en_US.yml").normalize();
+        }
+        File langFile = langPath.toFile();
+        File fallbackFile = langDir.resolve("en_US.yml").toFile();
         fallbackConfig = YamlConfiguration.loadConfiguration(fallbackFile);
         langConfig = langFile.exists() ? YamlConfiguration.loadConfiguration(langFile) : fallbackConfig;
+    }
+
+    static String sanitizeLanguageCode(String lang) {
+        if (lang == null || !SAFE_LANG_PATTERN.matcher(lang).matches()) {
+            return "en_US";
+        }
+        return lang;
     }
 
     public String getRaw(String key) {
@@ -41,14 +61,14 @@ public class MessageManager {
     }
 
     public Component parse(String raw, Map<String, String> placeholders) {
-        return miniMessage.deserialize(applyPlaceholders(raw, placeholders));
+        return miniMessage.deserialize(applyPlaceholders(raw, placeholders, true));
     }
 
     /**
      * 取得套用佔位符後的純文字訊息（保留原始字串中的 Markdown，不經 MiniMessage 解析）。
      */
     public String getPlain(String key, Map<String, String> placeholders) {
-        return applyPlaceholders(getRaw(key), placeholders);
+        return applyPlaceholders(getRaw(key), placeholders, false);
     }
 
     /**
@@ -61,11 +81,15 @@ public class MessageManager {
         return miniMessage.stripTags(text);
     }
 
-    private String applyPlaceholders(String raw, Map<String, String> placeholders) {
+    private String applyPlaceholders(String raw, Map<String, String> placeholders, boolean escapeUntrusted) {
         String processed = raw;
         if (placeholders != null) {
             for (Map.Entry<String, String> entry : placeholders.entrySet()) {
-                processed = processed.replace(entry.getKey(), entry.getValue());
+                String value = entry.getValue() != null ? entry.getValue() : "";
+                if (escapeUntrusted && UNTRUSTED_PLACEHOLDERS.contains(entry.getKey())) {
+                    value = miniMessage.escapeTags(value);
+                }
+                processed = processed.replace(entry.getKey(), value);
             }
         }
         return processed;

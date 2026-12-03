@@ -11,63 +11,120 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 public class DatabaseManager {
+    public enum PurchaseAttemptStatus {
+        RESERVED,
+        DAILY_LIMIT,
+        TOTAL_LIMIT
+    }
+
     private final JavaPlugin plugin;
     private final String jdbcUrl;
+    private final ExecutorService dbExecutor;
     private Connection connection;
+    private volatile boolean closed = false;
 
     public DatabaseManager(JavaPlugin plugin) {
         this.plugin = plugin;
         File dbFile = new File(plugin.getDataFolder(), "acheckin.db");
         this.jdbcUrl = "jdbc:sqlite:" + dbFile.getAbsolutePath();
+        this.dbExecutor = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "ACheckIn-SQLite");
+            t.setDaemon(true);
+            return t;
+        });
     }
 
-    public synchronized void init() throws SQLException {
+    public void init() throws SQLException {
         if (!plugin.getDataFolder().exists()) {
             plugin.getDataFolder().mkdirs();
         }
-        connection = DriverManager.getConnection(jdbcUrl);
-        try (Statement stmt = connection.createStatement()) {
-            stmt.execute("""
-                CREATE TABLE IF NOT EXISTS player_checkin (
-                    uuid TEXT PRIMARY KEY,
-                    player_name TEXT NOT NULL,
-                    streak INTEGER NOT NULL DEFAULT 0,
-                    total_days INTEGER NOT NULL DEFAULT 0,
-                    last_checkin_epoch BIGINT NOT NULL DEFAULT 0
-                )
-            """);
-            stmt.execute("""
-                CREATE TABLE IF NOT EXISTS holiday_claims (
-                    uuid TEXT NOT NULL,
-                    holiday_id TEXT NOT NULL,
-                    cycle_key TEXT NOT NULL,
-                    claimed_at BIGINT NOT NULL,
-                    PRIMARY KEY (uuid, holiday_id, cycle_key)
-                )
-            """);
-            stmt.execute("""
-                CREATE TABLE IF NOT EXISTS pack_purchases (
-                    uuid TEXT NOT NULL,
-                    pack_id TEXT NOT NULL,
-                    purchase_date TEXT NOT NULL,
-                    count INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (uuid, pack_id, purchase_date)
-                )
-            """);
+        try {
+            CompletableFuture.runAsync(() -> {
+                try {
+                    Connection conn = getConnection();
+                    try (Statement stmt = conn.createStatement()) {
+                        stmt.execute("""
+                            CREATE TABLE IF NOT EXISTS player_checkin (
+                                uuid TEXT PRIMARY KEY,
+                                player_name TEXT NOT NULL,
+                                streak INTEGER NOT NULL DEFAULT 0,
+                                total_days INTEGER NOT NULL DEFAULT 0,
+                                last_checkin_epoch BIGINT NOT NULL DEFAULT 0
+                            )
+                        """);
+                        stmt.execute("""
+                            CREATE TABLE IF NOT EXISTS holiday_claims (
+                                uuid TEXT NOT NULL,
+                                holiday_id TEXT NOT NULL,
+                                cycle_key TEXT NOT NULL,
+                                claimed_at BIGINT NOT NULL,
+                                PRIMARY KEY (uuid, holiday_id, cycle_key)
+                            )
+                        """);
+                        stmt.execute("""
+                            CREATE TABLE IF NOT EXISTS pack_purchases (
+                                uuid TEXT NOT NULL,
+                                pack_id TEXT NOT NULL,
+                                purchase_date TEXT NOT NULL,
+                                count INTEGER NOT NULL DEFAULT 0,
+                                PRIMARY KEY (uuid, pack_id, purchase_date)
+                            )
+                        """);
+                    }
+                } catch (SQLException e) {
+                    throw new CompletionException(e);
+                }
+            }, dbExecutor).join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof SQLException sqlEx) {
+                throw sqlEx;
+            }
+            throw new SQLException("Failed to initialize SQLite database", e.getCause());
         }
     }
 
-    private synchronized Connection getConnection() throws SQLException {
+    private Connection getConnection() throws SQLException {
+        if (closed) {
+            throw new SQLException("DatabaseManager is closed");
+        }
         if (connection == null || connection.isClosed()) {
             connection = DriverManager.getConnection(jdbcUrl);
+            try (Statement stmt = connection.createStatement()) {
+                stmt.execute("PRAGMA busy_timeout = 5000");
+                stmt.execute("PRAGMA journal_mode = WAL");
+            }
         }
         return connection;
     }
 
-    public CompletableFuture<PlayerCheckInData> loadPlayer(UUID uuid, String playerName) {
+    private <T> CompletableFuture<T> supplyDbAsync(Supplier<T> task) {
+        if (closed) {
+            return CompletableFuture.failedFuture(new IllegalStateException("DatabaseManager is closed"));
+        }
         return CompletableFuture.supplyAsync(() -> {
+            if (closed) {
+                throw new CompletionException(new IllegalStateException("DatabaseManager is closed"));
+            }
+            return task.get();
+        }, dbExecutor);
+    }
+
+    private CompletableFuture<Void> runDbAsync(Runnable task) {
+        return supplyDbAsync(() -> {
+            task.run();
+            return null;
+        });
+    }
+
+    public CompletableFuture<PlayerCheckInData> loadPlayer(UUID uuid, String playerName) {
+        return supplyDbAsync(() -> {
             String sql = "SELECT player_name, streak, total_days, last_checkin_epoch FROM player_checkin WHERE uuid = ?";
             try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
                 ps.setString(1, uuid.toString());
@@ -82,15 +139,16 @@ public class DatabaseManager {
                         );
                     }
                 }
+                return PlayerCheckInData.empty(uuid, playerName != null ? playerName : uuid.toString());
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to load player check-in data: " + e.getMessage());
+                throw new CompletionException(e);
             }
-            return PlayerCheckInData.empty(uuid, playerName != null ? playerName : uuid.toString());
         });
     }
 
     public CompletableFuture<Void> savePlayer(PlayerCheckInData data) {
-        return CompletableFuture.runAsync(() -> {
+        return runDbAsync(() -> {
             String sql = """
                 INSERT INTO player_checkin (uuid, player_name, streak, total_days, last_checkin_epoch)
                 VALUES (?, ?, ?, ?, ?)
@@ -109,24 +167,26 @@ public class DatabaseManager {
                 ps.executeUpdate();
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to save player check-in data: " + e.getMessage());
+                throw new CompletionException(e);
             }
         });
     }
 
     public CompletableFuture<Void> resetPlayer(UUID uuid) {
-        return CompletableFuture.runAsync(() -> {
+        return runDbAsync(() -> {
             String sql = "DELETE FROM player_checkin WHERE uuid = ?";
             try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
                 ps.setString(1, uuid.toString());
                 ps.executeUpdate();
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to reset player check-in data: " + e.getMessage());
+                throw new CompletionException(e);
             }
         });
     }
 
     public CompletableFuture<Boolean> hasClaimedHoliday(UUID uuid, String holidayId, String cycleKey) {
-        return CompletableFuture.supplyAsync(() -> {
+        return supplyDbAsync(() -> {
             String sql = "SELECT 1 FROM holiday_claims WHERE uuid = ? AND holiday_id = ? AND cycle_key = ?";
             try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
                 ps.setString(1, uuid.toString());
@@ -137,13 +197,20 @@ public class DatabaseManager {
                 }
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to check holiday claim: " + e.getMessage());
-                return false;
+                throw new CompletionException(e);
             }
         });
     }
 
     public CompletableFuture<Void> recordHolidayClaim(UUID uuid, String holidayId, String cycleKey) {
-        return CompletableFuture.runAsync(() -> {
+        return claimHolidayIfAbsent(uuid, holidayId, cycleKey).thenAccept(ignored -> {});
+    }
+
+    /**
+     * 原子性嘗試寫入節日領取紀錄，僅在本次成功插入新紀錄時回傳 true。
+     */
+    public CompletableFuture<Boolean> claimHolidayIfAbsent(UUID uuid, String holidayId, String cycleKey) {
+        return supplyDbAsync(() -> {
             String sql = """
                 INSERT OR IGNORE INTO holiday_claims (uuid, holiday_id, cycle_key, claimed_at)
                 VALUES (?, ?, ?, ?)
@@ -153,9 +220,10 @@ public class DatabaseManager {
                 ps.setString(2, holidayId);
                 ps.setString(3, cycleKey);
                 ps.setLong(4, System.currentTimeMillis());
-                ps.executeUpdate();
+                return ps.executeUpdate() > 0;
             } catch (SQLException e) {
-                plugin.getLogger().severe("Failed to record holiday claim: " + e.getMessage());
+                plugin.getLogger().severe("Failed to claim holiday: " + e.getMessage());
+                throw new CompletionException(e);
             }
         });
     }
@@ -164,31 +232,95 @@ public class DatabaseManager {
      * 查詢玩家對指定禮包的購買次數：{今日購買次數, 歷史總購買次數}。
      */
     public CompletableFuture<int[]> getPackPurchaseStats(UUID uuid, String packId, String todayDate) {
-        return CompletableFuture.supplyAsync(() -> {
-            int daily = 0;
-            int total = 0;
-            String sql = "SELECT purchase_date, count FROM pack_purchases WHERE uuid = ? AND pack_id = ?";
-            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
-                ps.setString(1, uuid.toString());
-                ps.setString(2, packId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        int c = rs.getInt("count");
-                        total += c;
-                        if (todayDate.equals(rs.getString("purchase_date"))) {
-                            daily += c;
-                        }
+        return supplyDbAsync(() -> {
+            try {
+                return queryPackPurchaseStats(getConnection(), uuid, packId, todayDate);
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to query pack purchase stats: " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * 在單一交易中原子性檢查每日與總購買上限，若符合條件則預先累加購買次數。
+     */
+    public CompletableFuture<PurchaseAttemptStatus> tryRecordPackPurchase(
+            UUID uuid, String packId, String todayDate, int dailyLimit, int totalLimit) {
+        return supplyDbAsync(() -> {
+            try {
+                Connection conn = getConnection();
+                boolean previousAutoCommit = conn.getAutoCommit();
+                conn.setAutoCommit(false);
+                try {
+                    int[] stats = queryPackPurchaseStats(conn, uuid, packId, todayDate);
+                    int dailyCount = stats[0];
+                    int totalCount = stats[1];
+
+                    if (dailyLimit > 0 && dailyCount >= dailyLimit) {
+                        conn.rollback();
+                        return PurchaseAttemptStatus.DAILY_LIMIT;
+                    }
+                    if (totalLimit > 0 && totalCount >= totalLimit) {
+                        conn.rollback();
+                        return PurchaseAttemptStatus.TOTAL_LIMIT;
+                    }
+
+                    String upsertSql = """
+                        INSERT INTO pack_purchases (uuid, pack_id, purchase_date, count)
+                        VALUES (?, ?, ?, 1)
+                        ON CONFLICT(uuid, pack_id, purchase_date) DO UPDATE SET
+                            count = count + 1
+                    """;
+                    try (PreparedStatement ps = conn.prepareStatement(upsertSql)) {
+                        ps.setString(1, uuid.toString());
+                        ps.setString(2, packId);
+                        ps.setString(3, todayDate);
+                        ps.executeUpdate();
+                    }
+                    conn.commit();
+                    return PurchaseAttemptStatus.RESERVED;
+                } catch (SQLException e) {
+                    try {
+                        conn.rollback();
+                    } catch (SQLException rollbackEx) {
+                        e.addSuppressed(rollbackEx);
+                    }
+                    throw e;
+                } finally {
+                    try {
+                        conn.setAutoCommit(previousAutoCommit);
+                    } catch (SQLException ignored) {
                     }
                 }
             } catch (SQLException e) {
-                plugin.getLogger().severe("Failed to query pack purchase stats: " + e.getMessage());
+                plugin.getLogger().severe("Failed to reserve pack purchase: " + e.getMessage());
+                throw new CompletionException(e);
             }
-            return new int[]{daily, total};
+        });
+    }
+
+    public CompletableFuture<Void> rollbackPackPurchase(UUID uuid, String packId, String todayDate) {
+        return runDbAsync(() -> {
+            String sql = """
+                UPDATE pack_purchases
+                SET count = MAX(0, count - 1)
+                WHERE uuid = ? AND pack_id = ? AND purchase_date = ?
+            """;
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, packId);
+                ps.setString(3, todayDate);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to rollback pack purchase: " + e.getMessage());
+                throw new CompletionException(e);
+            }
         });
     }
 
     public CompletableFuture<Void> recordPackPurchase(UUID uuid, String packId, String todayDate) {
-        return CompletableFuture.runAsync(() -> {
+        return runDbAsync(() -> {
             String sql = """
                 INSERT INTO pack_purchases (uuid, pack_id, purchase_date, count)
                 VALUES (?, ?, ?, 1)
@@ -202,15 +334,53 @@ public class DatabaseManager {
                 ps.executeUpdate();
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to record pack purchase: " + e.getMessage());
+                throw new CompletionException(e);
             }
         });
     }
 
-    public synchronized void close() {
-        if (connection != null) {
+    private int[] queryPackPurchaseStats(Connection conn, UUID uuid, String packId, String todayDate) throws SQLException {
+        int daily = 0;
+        int total = 0;
+        String sql = "SELECT purchase_date, count FROM pack_purchases WHERE uuid = ? AND pack_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, packId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int c = rs.getInt("count");
+                    total += c;
+                    if (todayDate.equals(rs.getString("purchase_date"))) {
+                        daily += c;
+                    }
+                }
+            }
+        }
+        return new int[]{daily, total};
+    }
+
+    public void close() {
+        closed = true;
+        try {
+            dbExecutor.submit(() -> {
+                if (connection != null) {
+                    try {
+                        connection.close();
+                    } catch (SQLException ignored) {
+                    }
+                    connection = null;
+                }
+            }).get(5, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+        } finally {
+            dbExecutor.shutdown();
             try {
-                connection.close();
-            } catch (SQLException ignored) {
+                if (!dbExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    dbExecutor.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                dbExecutor.shutdownNow();
+                Thread.currentThread().interrupt();
             }
         }
     }

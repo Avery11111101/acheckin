@@ -17,6 +17,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -26,6 +27,9 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 玩家禮包商店箱子介面（支援 Vault 金幣 / PlayerPoints 點數、限購檢查與右鍵預覽）。
@@ -37,6 +41,7 @@ public class PackShopMenu implements Listener {
     private final PackManager packManager;
     private final EconomyService economyService;
     private final DatabaseManager databaseManager;
+    private final Set<UUID> purchasingPlayers = ConcurrentHashMap.newKeySet();
 
     public PackShopMenu(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                         PackManager packManager, EconomyService economyService, DatabaseManager databaseManager) {
@@ -64,6 +69,7 @@ public class PackShopMenu implements Listener {
         int start = page * pageSize;
         for (int i = 0; i < pageSize && start + i < shopPacks.size(); i++) {
             RandomPack pack = shopPacks.get(start + i);
+            holder.setSlotPackId(i, pack.id());
             inv.setItem(i, buildShopIcon(pack));
         }
 
@@ -129,10 +135,10 @@ public class PackShopMenu implements Listener {
         }
         if (slot < 0 || slot >= 45) return;
 
-        List<RandomPack> shopPacks = getShopPacks();
-        int idx = page * 45 + slot;
-        if (idx >= shopPacks.size()) return;
-        RandomPack pack = shopPacks.get(idx);
+        String packId = holder.getPackIdAt(slot);
+        if (packId == null) return;
+        RandomPack pack = packManager.getPack(packId);
+        if (pack == null || pack.price() <= 0) return;
 
         if (event.isRightClick()) {
             packManager.openPreview(player, pack.id());
@@ -144,52 +150,81 @@ public class PackShopMenu implements Listener {
         }
     }
 
+    @EventHandler
+    public void onDrag(InventoryDragEvent event) {
+        if (!(event.getInventory().getHolder() instanceof PackShopHolder)) return;
+        int topSize = event.getInventory().getSize();
+        for (int slot : event.getRawSlots()) {
+            if (slot < topSize) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+    }
+
     private void attemptPurchase(Player player, RandomPack pack) {
         if (!economyService.isAvailable(pack.currency())) {
             messageManager.send(player, "shop.economy-unavailable", Map.of("%currency%", pack.currency().getLabel(true)));
             return;
         }
 
+        UUID uuid = player.getUniqueId();
+        if (!purchasingPlayers.add(uuid)) {
+            return;
+        }
+
         String today = LocalDate.now().toString();
-        databaseManager.getPackPurchaseStats(player.getUniqueId(), pack.id(), today).thenAccept(stats ->
-                Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
-                    if (!player.isOnline()) return;
-                    int dailyCount = stats[0];
-                    int totalCount = stats[1];
-
-                    if (pack.dailyLimit() > 0 && dailyCount >= pack.dailyLimit()) {
-                        messageManager.send(player, "shop.limit-daily", Map.of("%limit%", String.valueOf(pack.dailyLimit())));
+        databaseManager.tryRecordPackPurchase(uuid, pack.id(), today, pack.dailyLimit(), pack.totalLimit())
+                .whenComplete((status, dbEx) -> {
+                    if (dbEx != null || status == null) {
+                        purchasingPlayers.remove(uuid);
+                        plugin.getLogger().severe("Aborted pack purchase due to DB error for " + uuid + ": " + (dbEx != null ? dbEx.getMessage() : "null"));
                         return;
                     }
-                    if (pack.totalLimit() > 0 && totalCount >= pack.totalLimit()) {
-                        messageManager.send(player, "shop.limit-total", Map.of("%limit%", String.valueOf(pack.totalLimit())));
-                        return;
-                    }
+                    Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+                        try {
+                            if (!player.isOnline()) {
+                                if (status == DatabaseManager.PurchaseAttemptStatus.RESERVED) {
+                                    databaseManager.rollbackPackPurchase(uuid, pack.id(), today);
+                                }
+                                return;
+                            }
+                            if (status == DatabaseManager.PurchaseAttemptStatus.DAILY_LIMIT) {
+                                messageManager.send(player, "shop.limit-daily", Map.of("%limit%", String.valueOf(pack.dailyLimit())));
+                                return;
+                            }
+                            if (status == DatabaseManager.PurchaseAttemptStatus.TOTAL_LIMIT) {
+                                messageManager.send(player, "shop.limit-total", Map.of("%limit%", String.valueOf(pack.totalLimit())));
+                                return;
+                            }
 
-                    if (!economyService.withdraw(player, pack.currency(), pack.price())) {
-                        messageManager.send(player, "shop.insufficient-funds", Map.of(
-                                "%price%", economyService.formatPrice(pack.currency(), pack.price())
-                        ));
-                        return;
-                    }
+                            if (!economyService.withdraw(player, pack.currency(), pack.price())) {
+                                databaseManager.rollbackPackPurchase(uuid, pack.id(), today);
+                                messageManager.send(player, "shop.insufficient-funds", Map.of(
+                                        "%price%", economyService.formatPrice(pack.currency(), pack.price())
+                                ));
+                                return;
+                            }
 
-                    databaseManager.recordPackPurchase(player.getUniqueId(), pack.id(), today);
-                    if (configManager.isGiftBoxEnabled()) {
-                        ItemStack box = packManager.createGiftBox(pack.id());
-                        if (box != null) {
-                            packManager.giveItemSafe(player, box);
+                            if (configManager.isGiftBoxEnabled()) {
+                                ItemStack box = packManager.createGiftBox(pack.id());
+                                if (box != null) {
+                                    packManager.giveItemSafe(player, box);
+                                }
+                            } else {
+                                packManager.openPackDirect(player, pack.id(), false);
+                            }
+
+                            player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.2f);
+                            messageManager.send(player, "shop.purchased", Map.of(
+                                    "%pack%", pack.displayName(),
+                                    "%price%", economyService.formatPrice(pack.currency(), pack.price())
+                            ));
+                        } finally {
+                            purchasingPlayers.remove(uuid);
                         }
-                    } else {
-                        packManager.openPackDirect(player, pack.id(), false);
-                    }
-
-                    player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.2f);
-                    messageManager.send(player, "shop.purchased", Map.of(
-                            "%pack%", pack.displayName(),
-                            "%price%", economyService.formatPrice(pack.currency(), pack.price())
-                    ));
-                })
-        );
+                    });
+                });
     }
 
     private List<RandomPack> getShopPacks() {

@@ -223,6 +223,10 @@ public class PackManager {
     }
 
     public void openPreview(Player player, String packId, String boxUuid) {
+        if (!player.hasPermission("acheckin.use")) {
+            messageManager.send(player, "admin.no-permission");
+            return;
+        }
         RandomPack pack = packs.get(packId);
         if (pack == null) {
             messageManager.send(player, "pack.not-found", Map.of("%pack%", packId));
@@ -340,12 +344,18 @@ public class PackManager {
         );
     }
 
+    private static final java.util.regex.Pattern VALID_PLAYER_NAME = java.util.regex.Pattern.compile("^[a-zA-Z0-9_]{3,16}$");
+
     /**
      * 發放單一禮包項目給玩家（無指令則給物品，有指令則以控制台執行）。
      */
     private void grantEntry(Player player, PackEntry entry) {
         if (entry.commands().isEmpty()) {
             giveItemSafe(player, entry.buildItemStack(miniMessage));
+            return;
+        }
+        if (!VALID_PLAYER_NAME.matcher(player.getName()).matches()) {
+            plugin.getLogger().warning("Blocked pack console commands for invalid player name: " + player.getName());
             return;
         }
         for (String cmd : entry.commands()) {

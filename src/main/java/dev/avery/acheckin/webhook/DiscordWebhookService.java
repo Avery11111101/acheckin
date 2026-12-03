@@ -1,5 +1,7 @@
 package dev.avery.acheckin.webhook;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import dev.avery.acheckin.config.ConfigManager;
 import dev.avery.acheckin.i18n.MessageManager;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -45,31 +47,23 @@ public class DiscordWebhookService {
             return;
         }
         String url = cfg.getString("discord-webhook.url", "").trim();
-        if (url.isEmpty()) {
+        if (url.isEmpty() || !isValidHttpsUrl(url)) {
+            if (!url.isEmpty()) {
+                plugin.getLogger().warning("Discord webhook URL must use HTTPS and be a valid URI.");
+            }
             return;
         }
 
         String username = cfg.getString("discord-webhook.username", "ACheckIn");
         String avatarUrl = cfg.getString("discord-webhook.avatar-url", "").trim();
 
-        StringBuilder json = new StringBuilder();
-        json.append("{");
-        json.append("\"username\":\"").append(escapeJson(username)).append("\",");
-        if (!avatarUrl.isEmpty()) {
-            json.append("\"avatar_url\":\"").append(escapeJson(avatarUrl)).append("\",");
-        }
-        json.append("\"embeds\":[{");
-        json.append("\"title\":\"").append(escapeJson(title)).append("\",");
-        json.append("\"description\":\"").append(escapeJson(description)).append("\",");
-        json.append("\"color\":").append(color).append(",");
-        json.append("\"timestamp\":\"").append(Instant.now().toString()).append("\"");
-        json.append("}]}");
+        String payload = buildPayloadJson(username, avatarUrl, title, description, color, Instant.now().toString());
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json.toString()))
+                .POST(HttpRequest.BodyPublishers.ofString(payload))
                 .build();
 
         httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding())
@@ -82,11 +76,32 @@ public class DiscordWebhookService {
                 });
     }
 
-    private String escapeJson(String input) {
-        if (input == null) return "";
-        return input.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "");
+    static boolean isValidHttpsUrl(String url) {
+        if (url == null || url.isBlank()) return false;
+        try {
+            URI uri = URI.create(url.trim());
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && !uri.getHost().isBlank();
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    static String buildPayloadJson(String username, String avatarUrl, String title, String description, int color, String timestamp) {
+        JsonObject root = new JsonObject();
+        root.addProperty("username", username != null ? username : "ACheckIn");
+        if (avatarUrl != null && !avatarUrl.isBlank() && isValidHttpsUrl(avatarUrl)) {
+            root.addProperty("avatar_url", avatarUrl);
+        }
+
+        JsonObject embed = new JsonObject();
+        embed.addProperty("title", title != null ? title : "");
+        embed.addProperty("description", description != null ? description : "");
+        embed.addProperty("color", color);
+        embed.addProperty("timestamp", timestamp);
+
+        JsonArray embeds = new JsonArray();
+        embeds.add(embed);
+        root.add("embeds", embeds);
+        return root.toString();
     }
 }

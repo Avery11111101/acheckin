@@ -59,7 +59,7 @@ public class PlayerListener implements Listener {
                         }
                     }, configManager.getJoinNotifyDelayTicks());
                 }
-            });
+            }).exceptionally(ex -> null);
         }
 
         if (player.hasPermission("acheckin.admin")
@@ -82,14 +82,20 @@ public class PlayerListener implements Listener {
 
     @EventHandler
     public void onGiftBoxInteract(PlayerInteractEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND) return;
         if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
 
         ItemStack item = event.getItem();
         if (!packManager.isGiftBox(item)) return;
 
+        // 無論主手或副手，先取消互動/方塊放置，避免副手放置導致禮物盒遺失 PDC 標籤
         event.setCancelled(true);
+        if (event.getHand() != EquipmentSlot.HAND) return;
+
         Player player = event.getPlayer();
+        if (!player.hasPermission("acheckin.use")) {
+            messageManager.send(player, "admin.no-permission");
+            return;
+        }
 
         if (!configManager.isGiftBoxEnabled()) {
             messageManager.send(player, "giftbox.disabled");
@@ -121,6 +127,11 @@ public class PlayerListener implements Listener {
         }
 
         if (holder.getOpenSlot() >= 0 && rawSlot == holder.getOpenSlot()) {
+            if (!player.hasPermission("acheckin.use")) {
+                messageManager.send(player, "admin.no-permission");
+                player.closeInventory();
+                return;
+            }
             if (!configManager.isGiftBoxEnabled()) {
                 messageManager.send(player, "giftbox.disabled");
                 player.closeInventory();

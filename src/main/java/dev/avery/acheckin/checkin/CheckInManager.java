@@ -15,7 +15,9 @@ import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class CheckInManager {
     private final JavaPlugin plugin;
@@ -24,6 +26,7 @@ public class CheckInManager {
     private final DatabaseManager databaseManager;
     private final RewardManager rewardManager;
     private final DiscordWebhookService webhookService;
+    private final Set<UUID> inFlightPlayers = ConcurrentHashMap.newKeySet();
 
     public CheckInManager(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                           DatabaseManager databaseManager, RewardManager rewardManager, DiscordWebhookService webhookService) {
@@ -93,13 +96,26 @@ public class CheckInManager {
         }
 
         UUID uuid = player.getUniqueId();
+        if (!inFlightPlayers.add(uuid)) {
+            return;
+        }
+
         String name = player.getName();
         long now = System.currentTimeMillis();
 
-        databaseManager.loadPlayer(uuid, name).thenAccept(data -> {
+        databaseManager.loadPlayer(uuid, name).whenComplete((data, loadEx) -> {
+            if (loadEx != null || data == null) {
+                inFlightPlayers.remove(uuid);
+                plugin.getLogger().severe("Aborted check-in due to database load failure for " + uuid);
+                return;
+            }
             Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
-                if (!player.isOnline()) return;
+                if (!player.isOnline()) {
+                    inFlightPlayers.remove(uuid);
+                    return;
+                }
                 if (!canCheckIn(data, now)) {
+                    inFlightPlayers.remove(uuid);
                     String remaining = getRemainingFormatted(data, now);
                     messageManager.send(player, "checkin.already-checked", Map.of("%remaining%", remaining));
                     return;
@@ -109,8 +125,14 @@ public class CheckInManager {
                 int nextTotal = data.totalDays() + 1;
                 PlayerCheckInData updated = new PlayerCheckInData(uuid, name, nextStreak, nextTotal, now);
 
-                databaseManager.savePlayer(updated).thenRun(() ->
-                        Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                databaseManager.savePlayer(updated).whenComplete((ignored, saveEx) -> {
+                    if (saveEx != null) {
+                        inFlightPlayers.remove(uuid);
+                        plugin.getLogger().severe("Aborted check-in reward grant due to database save failure for " + uuid);
+                        return;
+                    }
+                    Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                        try {
                             if (!player.isOnline()) return;
                             messageManager.send(player, "checkin.success", Map.of(
                                     "%streak%", String.valueOf(nextStreak),
@@ -127,20 +149,39 @@ public class CheckInManager {
                                             "%total%", String.valueOf(nextTotal)
                                     )
                             );
-                        })
-                );
+                        } finally {
+                            inFlightPlayers.remove(uuid);
+                        }
+                    });
+                });
             });
         });
     }
 
     public void makeupCheckIn(Player target, String adminName, Runnable onDone, java.util.function.BiConsumer<Integer, Integer> onSuccess) {
+        UUID uuid = target.getUniqueId();
+        if (!inFlightPlayers.add(uuid)) {
+            onDone.run();
+            return;
+        }
         long now = System.currentTimeMillis();
-        databaseManager.loadPlayer(target.getUniqueId(), target.getName()).thenAccept(data -> {
+        databaseManager.loadPlayer(uuid, target.getName()).whenComplete((data, loadEx) -> {
+            if (loadEx != null || data == null) {
+                inFlightPlayers.remove(uuid);
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> onDone.run());
+                return;
+            }
             int nextStreak = data.streak() + 1;
             int nextTotal = data.totalDays() + 1;
-            PlayerCheckInData updated = new PlayerCheckInData(target.getUniqueId(), target.getName(), nextStreak, nextTotal, now);
-            databaseManager.savePlayer(updated).thenRun(() ->
-                    Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+            PlayerCheckInData updated = new PlayerCheckInData(uuid, target.getName(), nextStreak, nextTotal, now);
+            databaseManager.savePlayer(updated).whenComplete((ignored, saveEx) -> {
+                if (saveEx != null) {
+                    inFlightPlayers.remove(uuid);
+                    Bukkit.getGlobalRegionScheduler().run(plugin, t -> onDone.run());
+                    return;
+                }
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    try {
                         if (target.isOnline()) {
                             rewardManager.grantRewards(target, nextStreak, nextTotal);
                         }
@@ -157,8 +198,11 @@ public class CheckInManager {
                         );
                         onSuccess.accept(nextStreak, nextTotal);
                         onDone.run();
-                    })
-            );
+                    } finally {
+                        inFlightPlayers.remove(uuid);
+                    }
+                });
+            });
         });
     }
 

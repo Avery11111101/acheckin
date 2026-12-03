@@ -14,11 +14,13 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * 簽到獎勵發放引擎（含每日基礎、連續里程碑、累積里程碑與節日特殊簽到）。
  */
 public class RewardManager {
+    private static final Pattern VALID_PLAYER_NAME = Pattern.compile("^[a-zA-Z0-9_]{3,16}$");
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
     private final MessageManager messageManager;
@@ -66,23 +68,27 @@ public class RewardManager {
 
         for (HolidayEvent holiday : activeHolidays) {
             String cycleKey = holiday.resolveCycleKey(today);
-            databaseManager.hasClaimedHoliday(player.getUniqueId(), holiday.id(), cycleKey).thenAccept(claimed -> {
-                if (claimed) return;
-                databaseManager.recordHolidayClaim(player.getUniqueId(), holiday.id(), cycleKey);
-                Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
-                    if (!player.isOnline()) return;
-                    messageManager.send(player, "checkin.holiday-bonus", Map.of("%holiday%", holiday.displayName()));
-                    deliverRewardBundle(
-                            player,
-                            holiday.commands(),
-                            holiday.itemsBase64(),
-                            holiday.packs(),
-                            holiday.giftBoxes(),
-                            streak,
-                            totalDays
-                    );
-                });
-            });
+            databaseManager.claimHolidayIfAbsent(player.getUniqueId(), holiday.id(), cycleKey)
+                    .thenAccept(claimedNow -> {
+                        if (!Boolean.TRUE.equals(claimedNow)) return;
+                        Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+                            if (!player.isOnline()) return;
+                            messageManager.send(player, "checkin.holiday-bonus", Map.of("%holiday%", holiday.displayName()));
+                            deliverRewardBundle(
+                                    player,
+                                    holiday.commands(),
+                                    holiday.itemsBase64(),
+                                    holiday.packs(),
+                                    holiday.giftBoxes(),
+                                    streak,
+                                    totalDays
+                            );
+                        });
+                    })
+                    .exceptionally(ex -> {
+                        plugin.getLogger().warning("Skipped holiday reward for " + player.getName() + " due to DB error: " + ex.getMessage());
+                        return null;
+                    });
         }
     }
 
@@ -100,11 +106,17 @@ public class RewardManager {
 
     private void deliverRewardBundle(Player player, List<String> commands, List<String> itemsBase64,
                                      List<String> packs, List<String> giftBoxes, int streak, int totalDays) {
-        for (String cmd : commands) {
-            String parsed = cmd.replace("%player%", player.getName())
-                    .replace("%streak%", String.valueOf(streak))
-                    .replace("%total%", String.valueOf(totalDays));
-            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
+        if (!commands.isEmpty()) {
+            if (!VALID_PLAYER_NAME.matcher(player.getName()).matches()) {
+                plugin.getLogger().warning("Blocked reward console commands for invalid player name: " + player.getName());
+            } else {
+                for (String cmd : commands) {
+                    String parsed = cmd.replace("%player%", player.getName())
+                            .replace("%streak%", String.valueOf(streak))
+                            .replace("%total%", String.valueOf(totalDays));
+                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
+                }
+            }
         }
 
         for (String base64 : itemsBase64) {
