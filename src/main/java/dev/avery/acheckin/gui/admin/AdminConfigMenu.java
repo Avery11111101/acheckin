@@ -164,7 +164,7 @@ public class AdminConfigMenu {
             }, true);
             case 13 -> promptOrClear(player, click, "gift-box.default-appearance.skull-texture",
                     "請輸入預設頭顱 Base64 貼圖字串：", true);
-            case 14 -> adjustLong(player, "gift-box.default-appearance.custom-model-data", 0L, 0L, 1L, click,
+            case 14 -> adjustLong(player, "gift-box.default-appearance.custom-model-data", 0L, 0L, Integer.MAX_VALUE, 1L, click,
                     "請輸入預設 CustomModelData（0 = 不使用）：", true);
             case 15 -> {
                 if (click.isRightClick()) {
@@ -208,11 +208,16 @@ public class AdminConfigMenu {
 
     private void adjustLong(Player player, String path, long def, long min, long step,
                             ClickType click, String prompt, boolean reloadPacks) {
+        adjustLong(player, path, def, min, Long.MAX_VALUE, step, click, prompt, reloadPacks);
+    }
+
+    private void adjustLong(Player player, String path, long def, long min, long max, long step,
+                            ClickType click, String prompt, boolean reloadPacks) {
         var cfg = coordinator.getConfigManager().getConfig();
         if (click == ClickType.SHIFT_LEFT) {
             promptText(player, prompt, input -> {
                 try {
-                    long val = Math.max(min, Long.parseLong(input.trim()));
+                    long val = Math.clamp(Long.parseLong(input.trim()), min, max);
                     cfg.set(path, val);
                 } catch (NumberFormatException ignored) {
                 }
@@ -220,7 +225,7 @@ public class AdminConfigMenu {
             return;
         }
         long cur = cfg.getLong(path, def);
-        long next = Math.max(min, cur + (click.isLeftClick() ? step : -step));
+        long next = Math.clamp(cur + (click.isLeftClick() ? step : -step), min, max);
         cfg.set(path, next);
         saveAndRefresh(player, false, reloadPacks);
     }

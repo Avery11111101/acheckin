@@ -9,6 +9,7 @@ import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -149,6 +150,10 @@ public class AdminRewardMenu {
         var cfg = coordinator.getConfigManager().getRewardsConfig();
 
         if (rawSlot >= 54) {
+            if (event.getAction() == InventoryAction.COLLECT_TO_CURSOR) {
+                event.setCancelled(true);
+                return;
+            }
             if (event.isShiftClick()) {
                 event.setCancelled(true);
                 ItemStack clicked = event.getCurrentItem();

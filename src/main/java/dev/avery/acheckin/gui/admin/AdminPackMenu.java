@@ -11,6 +11,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -323,7 +324,7 @@ public class AdminPackMenu {
                 boolean editDaily = click.isLeftClick();
                 coordinator.getPromptManager().prompt(player, editDaily ? "請輸入每日限購次數（0 = 不限）：" : "請輸入總限購次數（0 = 不限）：",
                         input -> {
-                            int val = (int) parseLongSafe(input, editDaily ? pack.dailyLimit() : pack.totalLimit(), 0);
+                            int val = (int) Math.min(Integer.MAX_VALUE, parseLongSafe(input, editDaily ? pack.dailyLimit() : pack.totalLimit(), 0));
                             saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), pack.appearanceItemBase64(),
                                     pack.price(), pack.currency(),
                                     editDaily ? val : pack.dailyLimit(),
@@ -360,6 +361,10 @@ public class AdminPackMenu {
 
         // 點擊下方玩家背包：允許直接拿取物品，或 Shift+點擊直接放進獎勵箱並依堆疊數量設為權重
         if (rawSlot >= 54) {
+            if (event.getAction() == InventoryAction.COLLECT_TO_CURSOR) {
+                event.setCancelled(true);
+                return;
+            }
             if (event.isShiftClick()) {
                 event.setCancelled(true);
                 ItemStack clicked = event.getCurrentItem();
@@ -428,14 +433,19 @@ public class AdminPackMenu {
                     ? "請輸入此項目的新權重（大於 0）："
                     : "請輸入此項目的實際發放數量（1 ~ 64）：";
             coordinator.getPromptManager().prompt(player, msg, input -> {
-                List<PackEntry> latest = new ArrayList<>(coordinator.getPackManager().getPack(packId).entries());
+                RandomPack latestPack = coordinator.getPackManager().getPack(packId);
+                if (latestPack == null) {
+                    openList(player, 0);
+                    return;
+                }
+                List<PackEntry> latest = new ArrayList<>(latestPack.entries());
                 if (rawSlot < latest.size()) {
                     PackEntry cur = latest.get(rawSlot);
                     PackEntry updated = mode == AdminGuiHolder.ContentEditMode.WEIGHT
                             ? withWeight(cur, Math.max(0.1, parseDoubleSafe(input, cur.weight(), 0.1)))
                             : withAmount(cur, (int) Math.max(1, Math.min(64, parseLongSafe(input, cur.amount(), 1))));
                     latest.set(rawSlot, updated);
-                    saveEntries(coordinator.getPackManager().getPack(packId), latest);
+                    saveEntries(latestPack, latest);
                 }
                 openContents(player, packId, mode);
             }, () -> openContents(player, packId, mode));
@@ -507,7 +517,9 @@ public class AdminPackMenu {
 
     private double parseDoubleSafe(String raw, double fallback, double min) {
         try {
-            return Math.max(min, Double.parseDouble(raw.trim()));
+            double val = Double.parseDouble(raw.trim());
+            if (!Double.isFinite(val)) return fallback;
+            return Math.max(min, val);
         } catch (NumberFormatException e) {
             return fallback;
         }

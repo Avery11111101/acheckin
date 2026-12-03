@@ -5,6 +5,7 @@ import dev.avery.acheckin.config.ConfigManager;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.PackManager;
 import dev.avery.acheckin.pack.PackPreviewHolder;
+import dev.avery.acheckin.pack.RandomPack;
 import dev.avery.acheckin.storage.DatabaseManager;
 import dev.avery.acheckin.updater.GitHubUpdater;
 import org.bukkit.Bukkit;
@@ -15,6 +16,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.ItemDespawnEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -136,9 +138,27 @@ public class PlayerListener implements Listener {
                 player.closeInventory();
                 return;
             }
+            RandomPack pack = packManager.getPack(holder.getPackId());
+            if (pack == null || pack.entries().isEmpty() || pack.totalWeight() <= 0) {
+                messageManager.send(player, "pack.not-found", Map.of("%pack%", holder.getPackId()));
+                player.closeInventory();
+                return;
+            }
             targetBox.setAmount(targetBox.getAmount() - 1);
             player.closeInventory();
             packManager.openPackDirect(player, holder.getPackId(), true);
+        }
+    }
+
+    @EventHandler
+    public void onPreviewInventoryDrag(InventoryDragEvent event) {
+        if (!(event.getInventory().getHolder() instanceof PackPreviewHolder)) return;
+        int topSize = event.getInventory().getSize();
+        for (int slot : event.getRawSlots()) {
+            if (slot < topSize) {
+                event.setCancelled(true);
+                return;
+            }
         }
     }
 

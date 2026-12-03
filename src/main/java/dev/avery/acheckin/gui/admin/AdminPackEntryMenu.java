@@ -306,9 +306,12 @@ public class AdminPackEntryMenu {
                         if (curPack != null && idx < curPack.entries().size()) {
                             PackEntry cur = curPack.entries().get(idx);
                             try {
-                                double w = Math.max(0.1, Double.parseDouble(input.trim()));
-                                updateEntry(curPack, idx, new PackEntry(cur.id(), w, cur.material(), cur.amount(),
-                                        cur.displayName(), cur.lore(), cur.commands(), cur.serializedItem()));
+                                double w = Double.parseDouble(input.trim());
+                                if (Double.isFinite(w)) {
+                                    w = Math.max(0.1, w);
+                                    updateEntry(curPack, idx, new PackEntry(cur.id(), w, cur.material(), cur.amount(),
+                                            cur.displayName(), cur.lore(), cur.commands(), cur.serializedItem()));
+                                }
                             } catch (NumberFormatException ignored) {
                             }
                         }

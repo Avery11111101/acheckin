@@ -20,6 +20,11 @@ public class AdminGuiListener implements Listener {
     public void onClick(InventoryClickEvent event) {
         if (!(event.getInventory().getHolder() instanceof AdminGuiHolder holder)) return;
         if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (!player.hasPermission("acheckin.admin")) {
+            event.setCancelled(true);
+            player.closeInventory();
+            return;
+        }
 
         switch (holder.getPageType()) {
             case MAIN -> coordinator.mainMenu().handleClick(player, event);
@@ -41,6 +46,11 @@ public class AdminGuiListener implements Listener {
     @EventHandler
     public void onDrag(InventoryDragEvent event) {
         if (!(event.getInventory().getHolder() instanceof AdminGuiHolder)) return;
+        if (event.getWhoClicked() instanceof Player player && !player.hasPermission("acheckin.admin")) {
+            event.setCancelled(true);
+            player.closeInventory();
+            return;
+        }
         int topSize = event.getInventory().getSize();
         for (int slot : event.getRawSlots()) {
             if (slot < topSize) {
