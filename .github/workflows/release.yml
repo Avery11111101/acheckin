@@ -36,13 +36,15 @@ jobs:
           else
             EXISTING_TAGS=$(git tag --points-at HEAD)
             if [[ -n "$EXISTING_TAGS" ]]; then
-              echo "HEAD 已有手動 Tag（${EXISTING_TAGS}），跳過自動 Hash 預發佈以避免重複。"
+              echo "HEAD 已有 Tag（${EXISTING_TAGS}），跳過自動預發佈以避免重複。"
               echo "should_release=false" >> "$GITHUB_OUTPUT"
             else
               SHORT_SHA=$(git rev-parse --short=7 HEAD)
+              TIMESTAMP=$(TZ=Asia/Taipei git show -s --format=%cd --date=format-local:'%Y%m%d-%H%M%S' HEAD)
+              AUTO_TAG="${TIMESTAMP}-${SHORT_SHA}"
               echo "should_release=true" >> "$GITHUB_OUTPUT"
-              echo "tag_name=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-              echo "release_name=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+              echo "tag_name=${AUTO_TAG}" >> "$GITHUB_OUTPUT"
+              echo "release_name=${AUTO_TAG}" >> "$GITHUB_OUTPUT"
               echo "prerelease=true" >> "$GITHUB_OUTPUT"
             fi
           fi
