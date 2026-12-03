@@ -25,4 +25,4 @@ Output JAR will be in `build/libs/acheckin-1.0.0.jar`.
 
 ## Configuration Highlights
 
-- `config.yml`: `language` (`en_US` / `zh_TW`), `check-in.mode` (`UTC_DAILY` or `COOLDOWN_24H`), `gift-box.default-expire-hours`, `discord-webhook` per-event toggles, and `updater.github-repo` + `replace-mode` (`DIRECT` for `plm` or `UPDATE_FOLDER`).
+- `config.yml`: `language` (`en_US` / `zh_TW`), `check-in.mode` (`UTC_DAILY` or `COOLDOWN_24H`), `gift-box.default-expire-hours`, `discord-webhook` per-event toggles, and `updater.replace-mode` (`DIRECT` for `plm` or `UPDATE_FOLDER`).

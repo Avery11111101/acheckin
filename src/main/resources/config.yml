@@ -43,8 +43,6 @@ discord-webhook:
 
 updater:
   enabled: true
-  # Format: "owner/repo" on GitHub
-  github-repo: "owner/acheckin"
   notify-admin-on-join: true
   # DIRECT: deletes and replaces the running plugin JAR directly (ideal for plm), falling back to plugins/update/ if locked
   # UPDATE_FOLDER: always downloads into plugins/update/ for next restart

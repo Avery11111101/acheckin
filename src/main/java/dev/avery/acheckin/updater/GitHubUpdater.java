@@ -19,6 +19,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class GitHubUpdater {
+    private static final String GITHUB_REPO = "Avery11111101/acheckin";
     private static final Pattern TAG_PATTERN = Pattern.compile("\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern ASSET_URL_PATTERN = Pattern.compile("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.jar)\"");
 
@@ -49,13 +50,9 @@ public class GitHubUpdater {
     }
 
     public CompletableFuture<ReleaseInfo> fetchRelease(String tagOrNull) {
-        String repo = configManager.getConfig().getString("updater.github-repo", "").trim();
-        if (repo.isEmpty() || !repo.contains("/")) {
-            return CompletableFuture.failedFuture(new IllegalStateException("updater.github-repo is not configured."));
-        }
         String endpoint = (tagOrNull == null || tagOrNull.isBlank())
-                ? "https://api.github.com/repos/" + repo + "/releases/latest"
-                : "https://api.github.com/repos/" + repo + "/releases/tags/" + tagOrNull.trim();
+                ? "https://api.github.com/repos/" + GITHUB_REPO + "/releases/latest"
+                : "https://api.github.com/repos/" + GITHUB_REPO + "/releases/tags/" + tagOrNull.trim();
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(endpoint))
