@@ -14,6 +14,7 @@ pack:
   not-found: "<red>找不到禮包「<yellow>%pack%</yellow>」。</red>"
   preview-title: "<dark_purple>禮包預覽：%pack%</dark_purple>"
   preview-chance: "<gray>獲得機率：<yellow>%chance%%</yellow> <dark_gray>（權重：%weight%）</dark_gray></gray>"
+  preview-fixed: "<green>固定獲得（100% 全部發放）</green>"
   preview-open: "<green><bold>開啟禮物盒</bold></green>"
   preview-open-lore: "<gray>點擊立即消耗並開啟此禮物盒</gray>"
   preview-close: "<red>關閉</red>"

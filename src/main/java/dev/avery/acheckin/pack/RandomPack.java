@@ -10,6 +10,7 @@ import java.util.List;
 public record RandomPack(
         String id,
         String displayName,
+        PackMode mode,
         long expireHours,
         String appearanceMaterial,
         String skullTexture,

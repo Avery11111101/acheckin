@@ -47,6 +47,7 @@ class PreviewAndGuiContractTest {
             assertFalse(content.contains("Shift + Right-click"), lang + " should not mention Shift + Right-click");
             assertTrue(content.contains("preview-open:"), lang + " 缺少 preview-open");
             assertTrue(content.contains("preview-open-lore:"), lang + " 缺少 preview-open-lore");
+            assertTrue(content.contains("preview-fixed:"), lang + " 缺少 preview-fixed");
         }
     }
 }

@@ -72,6 +72,7 @@ public class PackManager {
             if (sec == null) continue;
 
             String displayName = sec.getString("display-name", packId);
+            PackMode mode = PackMode.parse(sec.getString("mode", "RANDOM"));
             long expireHours = sec.contains("expire-hours")
                     ? sec.getLong("expire-hours")
                     : configManager.getDefaultGiftBoxExpireHours();
@@ -101,7 +102,7 @@ public class PackManager {
                     ConfigurationSection eSec = entriesSec.getConfigurationSection(entryId);
                     if (eSec == null) continue;
                     double weight = Math.max(0.0, eSec.getDouble("weight", 1.0));
-                    if (weight <= 0.0) continue;
+                    if (mode == PackMode.RANDOM && weight <= 0.0) continue;
                     String itemBase64 = eSec.getString("item-base64", "");
                     Material mat = Material.matchMaterial(eSec.getString("material", "STONE"));
                     if (mat == null) mat = Material.STONE;
@@ -114,7 +115,7 @@ public class PackManager {
                 }
             }
             packs.put(packId, new RandomPack(
-                    packId, displayName, expireHours,
+                    packId, displayName, mode, expireHours,
                     appMat, skullTex, cmd, itemModel, appItemBase64,
                     price, currency, dailyLimit, totalLimit,
                     entries, totalWeight
@@ -131,7 +132,7 @@ public class PackManager {
      */
     public RandomPack createPack(String packId) {
         RandomPack created = new RandomPack(
-                packId, "<gold><bold>" + packId + "</bold></gold>",
+                packId, "<gold><bold>" + packId + "</bold></gold>", PackMode.RANDOM,
                 24L, "CHEST", "", 0, "", "",
                 0.0, CurrencyType.VAULT, 0, 0,
                 new ArrayList<>(), 0.0
@@ -157,6 +158,7 @@ public class PackManager {
         String base = "packs." + pack.id();
         cfg.set(base, null);
         cfg.set(base + ".display-name", pack.displayName());
+        cfg.set(base + ".mode", pack.mode().name());
         cfg.set(base + ".expire-hours", pack.expireHours());
         cfg.set(base + ".appearance.material", pack.appearanceMaterial());
         cfg.set(base + ".appearance.skull-texture", pack.skullTexture());
@@ -189,7 +191,7 @@ public class PackManager {
         }
         configManager.savePacksConfig();
         packs.put(pack.id(), new RandomPack(
-                pack.id(), pack.displayName(), pack.expireHours(),
+                pack.id(), pack.displayName(), pack.mode(), pack.expireHours(),
                 pack.appearanceMaterial(), pack.skullTexture(), pack.customModelData(), pack.itemModel(),
                 pack.appearanceItemBase64(),
                 pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(),
@@ -245,12 +247,17 @@ public class PackManager {
             ItemMeta meta = item.getItemMeta();
             if (meta != null) {
                 List<Component> lore = meta.hasLore() && meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
-                double pct = pack.totalWeight() > 0 ? (entry.weight() / pack.totalWeight()) * 100.0 : 0.0;
-                String chanceStr = String.format("%.2f", pct);
-                String weightStr = String.format("%.1f", entry.weight());
                 lore.add(Component.empty());
-                lore.add(messageManager.get("pack.preview-chance", Map.of("%chance%", chanceStr, "%weight%", weightStr))
-                        .decoration(TextDecoration.ITALIC, false));
+                if (pack.mode() == PackMode.ALL) {
+                    lore.add(messageManager.get("pack.preview-fixed", Map.of())
+                            .decoration(TextDecoration.ITALIC, false));
+                } else {
+                    double pct = pack.totalWeight() > 0 ? (entry.weight() / pack.totalWeight()) * 100.0 : 0.0;
+                    String chanceStr = String.format("%.2f", pct);
+                    String weightStr = String.format("%.1f", entry.weight());
+                    lore.add(messageManager.get("pack.preview-chance", Map.of("%chance%", chanceStr, "%weight%", weightStr))
+                            .decoration(TextDecoration.ITALIC, false));
+                }
                 meta.lore(lore);
                 item.setItemMeta(meta);
             }
@@ -277,32 +284,40 @@ public class PackManager {
 
     public void openPackDirect(Player player, String packId, boolean isGiftBox) {
         RandomPack pack = packs.get(packId);
-        if (pack == null || pack.entries().isEmpty() || pack.totalWeight() <= 0) {
+        if (pack == null || pack.entries().isEmpty()
+                || (pack.mode() == PackMode.RANDOM && pack.totalWeight() <= 0)) {
             messageManager.send(player, "pack.not-found", Map.of("%pack%", packId));
             return;
         }
 
-        double roll = ThreadLocalRandom.current().nextDouble() * pack.totalWeight();
-        double cumulative = 0.0;
-        PackEntry chosen = pack.entries().get(pack.entries().size() - 1);
-        for (PackEntry entry : pack.entries()) {
-            cumulative += entry.weight();
-            if (roll <= cumulative) {
-                chosen = entry;
-                break;
+        String rewardLabel;
+        String fallbackId;
+        if (pack.mode() == PackMode.ALL) {
+            // 固定全領模式：不隨機，依序發放禮包內所有獎勵項目
+            List<String> labels = new ArrayList<>();
+            for (PackEntry entry : pack.entries()) {
+                grantEntry(player, entry);
+                labels.add(entry.resolveDisplayLabel(miniMessage));
             }
-        }
-
-        if (chosen.commands().isEmpty()) {
-            giveItemSafe(player, chosen.buildItemStack(miniMessage));
+            rewardLabel = String.join("<gray>、</gray>", labels);
+            fallbackId = packId;
         } else {
-            for (String cmd : chosen.commands()) {
-                String parsed = cmd.replace("%player%", player.getName());
-                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
+            // 隨機抽取模式：依權重加權隨機抽取一項獎勵
+            double roll = ThreadLocalRandom.current().nextDouble() * pack.totalWeight();
+            double cumulative = 0.0;
+            PackEntry chosen = pack.entries().get(pack.entries().size() - 1);
+            for (PackEntry entry : pack.entries()) {
+                cumulative += entry.weight();
+                if (roll <= cumulative) {
+                    chosen = entry;
+                    break;
+                }
             }
+            grantEntry(player, chosen);
+            rewardLabel = chosen.resolveDisplayLabel(miniMessage);
+            fallbackId = chosen.id();
         }
 
-        String rewardLabel = chosen.resolveDisplayLabel(miniMessage);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.2f);
         messageManager.send(player, "pack.opened", Map.of(
                 "%pack%", pack.displayName(),
@@ -320,9 +335,23 @@ public class PackManager {
                 Map.of(
                         "%player%", player.getName(),
                         "%pack%", packName.isEmpty() ? packId : packName,
-                        "%reward%", rewardName.isEmpty() ? chosen.id() : rewardName
+                        "%reward%", rewardName.isEmpty() ? fallbackId : rewardName
                 )
         );
+    }
+
+    /**
+     * 發放單一禮包項目給玩家（無指令則給物品，有指令則以控制台執行）。
+     */
+    private void grantEntry(Player player, PackEntry entry) {
+        if (entry.commands().isEmpty()) {
+            giveItemSafe(player, entry.buildItemStack(miniMessage));
+            return;
+        }
+        for (String cmd : entry.commands()) {
+            String parsed = cmd.replace("%player%", player.getName());
+            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
+        }
     }
 
     public ItemStack createGiftBox(String packId) {

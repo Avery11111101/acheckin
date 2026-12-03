@@ -4,6 +4,8 @@ packs:
   starter_pack:
     # 禮包顯示名稱（支援 MiniMessage 格式）
     display-name: "<gold><bold>新手隨機補給包</bold></gold>"
+    # 發放模式：RANDOM（依權重隨機抽取 1 項）或 ALL（不隨機，固定發放全部內容物）
+    mode: "RANDOM"
     # 作為禮物盒發放時的有效期限（小時）；<= 0 代表永久有效
     expire-hours: 24
     # 禮物盒物品外觀設定
@@ -49,6 +51,7 @@ packs:
 
   weekly_gift_box:
     display-name: "<light_purple><bold>每週豪華禮物盒</bold></light_purple>"
+    mode: "RANDOM"
     expire-hours: 24
     appearance:
       material: "CHEST"

@@ -363,7 +363,7 @@ public class AdminPackEntryMenu {
 
     private void savePackAppearance(RandomPack pack, String material, String skull, int cmd, String itemModel, String b64) {
         coordinator.getPackManager().savePack(new RandomPack(
-                pack.id(), pack.displayName(), pack.expireHours(),
+                pack.id(), pack.displayName(), pack.mode(), pack.expireHours(),
                 material, skull, cmd, itemModel, b64,
                 pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(),
                 pack.entries(), pack.totalWeight()
@@ -379,7 +379,7 @@ public class AdminPackEntryMenu {
     private void savePackWithEntries(RandomPack pack, List<PackEntry> entries) {
         double totalWeight = entries.stream().mapToDouble(PackEntry::weight).sum();
         coordinator.getPackManager().savePack(new RandomPack(
-                pack.id(), pack.displayName(), pack.expireHours(),
+                pack.id(), pack.displayName(), pack.mode(), pack.expireHours(),
                 pack.appearanceMaterial(), pack.skullTexture(), pack.customModelData(), pack.itemModel(),
                 pack.appearanceItemBase64(), pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(),
                 entries, totalWeight

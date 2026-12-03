@@ -89,6 +89,7 @@ public class PackShopMenu implements Listener {
         if (meta != null) {
             meta.displayName(GuiUtils.MM.deserialize(pack.displayName()).decoration(TextDecoration.ITALIC, false));
             List<Component> lore = new ArrayList<>();
+            lore.add(GuiUtils.MM.deserialize("<gray>發放模式：<aqua>" + pack.mode().getLabel(true) + "</aqua>").decoration(TextDecoration.ITALIC, false));
             lore.add(GuiUtils.MM.deserialize("<gray>價格：<gold>" + economyService.formatPrice(pack.currency(), pack.price()) + "</gold>").decoration(TextDecoration.ITALIC, false));
             lore.add(GuiUtils.MM.deserialize("<gray>幣別：<yellow>" + pack.currency().getLabel(true) + "</yellow>").decoration(TextDecoration.ITALIC, false));
             if (pack.dailyLimit() > 0) {

@@ -14,6 +14,7 @@ pack:
   not-found: "<red>Pack '<yellow>%pack%</yellow>' not found.</red>"
   preview-title: "<dark_purple>Pack Preview: %pack%</dark_purple>"
   preview-chance: "<gray>Chance: <yellow>%chance%%</yellow> <dark_gray>(Weight: %weight%)</dark_gray></gray>"
+  preview-fixed: "<green>Guaranteed (100% - All items included)</green>"
   preview-open: "<green><bold>Open Gift Box</bold></green>"
   preview-open-lore: "<gray>Click to consume and open this gift box</gray>"
   preview-close: "<red>Close</red>"

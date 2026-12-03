@@ -4,6 +4,7 @@ import dev.avery.acheckin.economy.CurrencyType;
 import dev.avery.acheckin.gui.GuiUtils;
 import dev.avery.acheckin.pack.ItemSerializer;
 import dev.avery.acheckin.pack.PackEntry;
+import dev.avery.acheckin.pack.PackMode;
 import dev.avery.acheckin.pack.RandomPack;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -49,6 +50,7 @@ public class AdminPackMenu {
                     "<gold><bold>" + pack.id() + "</bold></gold>",
                     List.of(
                             "<gray>顯示名稱：" + pack.displayName(),
+                            "<gray>發放模式：<aqua>" + pack.mode().getLabel(true) + "</aqua>",
                             "<gray>獎勵項目：<white>" + pack.entries().size() + "</white> 項（總權重：<white>" + String.format("%.1f", pack.totalWeight()) + "</white>）",
                             "<gray>商店售價：<yellow>" + priceText + "</yellow>",
                             "",
@@ -135,6 +137,16 @@ public class AdminPackMenu {
                         "<aqua>左鍵</aqua> <gray>設定每日限購</gray>｜<aqua>右鍵</aqua> <gray>設定總限購</gray>"
                 )));
 
+        inv.setItem(20, GuiUtils.button(Material.COMPARATOR,
+                "<aqua>禮包發放模式</aqua>",
+                List.of(
+                        "<gray>目前模式：<yellow>" + pack.mode().getLabel(true) + "</yellow>",
+                        "<dark_gray>• 隨機抽取：依權重隨機抽取 1 項獎勵</dark_gray>",
+                        "<dark_gray>• 固定全領：不隨機，發放全部內容物</dark_gray>",
+                        "",
+                        "<green>點擊切換發放模式</green>"
+                )));
+
         inv.setItem(22, GuiUtils.button(Material.OAK_DOOR, "<yellow>返回禮包列表</yellow>", List.of()));
         inv.setItem(25, GuiUtils.button(Material.TNT, "<red><bold>刪除禮包</bold></red>", List.of("<red>點擊後於聊天室確認永久刪除</red>")));
 
@@ -160,7 +172,11 @@ public class AdminPackMenu {
                 List<Component> lore = meta.hasLore() && meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
                 double pct = pack.totalWeight() > 0 ? (entry.weight() / pack.totalWeight()) * 100.0 : 0.0;
                 lore.add(Component.empty());
-                lore.add(GuiUtils.MM.deserialize("<gray>權重：<yellow>" + String.format("%.1f", entry.weight()) + "</yellow> <dark_gray>(" + String.format("%.2f%%", pct) + ")</dark_gray>").decoration(TextDecoration.ITALIC, false));
+                if (pack.mode() == PackMode.ALL) {
+                    lore.add(GuiUtils.MM.deserialize("<green>固定全領模式（100% 全部發放）</green> <dark_gray>(權重：" + String.format("%.1f", entry.weight()) + ")</dark_gray>").decoration(TextDecoration.ITALIC, false));
+                } else {
+                    lore.add(GuiUtils.MM.deserialize("<gray>權重：<yellow>" + String.format("%.1f", entry.weight()) + "</yellow> <dark_gray>(" + String.format("%.2f%%", pct) + ")</dark_gray>").decoration(TextDecoration.ITALIC, false));
+                }
                 lore.add(GuiUtils.MM.deserialize("<gray>抽中發放數量：<aqua>" + entry.amount() + "</aqua> 個").decoration(TextDecoration.ITALIC, false));
                 if (!entry.commands().isEmpty()) {
                     lore.add(GuiUtils.MM.deserialize("<gold>指令獎勵：" + entry.commands().size() + " 條</gold>").decoration(TextDecoration.ITALIC, false));
@@ -333,6 +349,11 @@ public class AdminPackMenu {
                             openEdit(player, packId);
                         }, () -> openEdit(player, packId));
             }
+            case 20 -> {
+                saveUpdatedPack(pack, pack.displayName(), pack.mode().next(), pack.expireHours(), pack.appearanceItemBase64(),
+                        pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
+                openEdit(player, packId);
+            }
             case 22 -> openList(player, 0);
             case 25 -> coordinator.getPromptManager().prompt(player,
                     "請輸入 confirm 確認永久刪除禮包 " + packId + "：",
@@ -497,9 +518,15 @@ public class AdminPackMenu {
     private void saveUpdatedPack(RandomPack pack, String displayName, long expireHours, String appBase64,
                                  double price, CurrencyType currency, int dailyLimit, int totalLimit,
                                  List<PackEntry> entries) {
+        saveUpdatedPack(pack, displayName, pack.mode(), expireHours, appBase64, price, currency, dailyLimit, totalLimit, entries);
+    }
+
+    private void saveUpdatedPack(RandomPack pack, String displayName, PackMode mode, long expireHours, String appBase64,
+                                 double price, CurrencyType currency, int dailyLimit, int totalLimit,
+                                 List<PackEntry> entries) {
         double totalWeight = entries.stream().mapToDouble(PackEntry::weight).sum();
         RandomPack updated = new RandomPack(
-                pack.id(), displayName, expireHours,
+                pack.id(), displayName, mode, expireHours,
                 pack.appearanceMaterial(), pack.skullTexture(), pack.customModelData(), pack.itemModel(),
                 appBase64, price, currency, dailyLimit, totalLimit,
                 entries, totalWeight
