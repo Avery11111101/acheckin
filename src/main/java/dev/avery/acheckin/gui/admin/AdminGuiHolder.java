@@ -10,19 +10,25 @@ import org.jetbrains.annotations.NotNull;
 public class AdminGuiHolder implements InventoryHolder {
     public enum PageType {
         MAIN,
+        CONFIG_MENU,
         PACK_LIST,
         PACK_EDIT,
+        PACK_APPEARANCE,
         PACK_CONTENTS,
+        PACK_ENTRY_EDIT,
         REWARD_LIST,
         REWARD_EDIT,
         HOLIDAY_LIST,
         HOLIDAY_EDIT,
+        COMMAND_LIST,
         SELECTOR
     }
 
     public enum ContentEditMode {
         WEIGHT,
-        AMOUNT
+        AMOUNT,
+        DETAILS,
+        DELETE
     }
 
     private final PageType pageType;

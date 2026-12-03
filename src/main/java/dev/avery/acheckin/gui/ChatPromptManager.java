@@ -53,6 +53,10 @@ public class ChatPromptManager implements Listener {
 
         Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
             if (!player.isOnline()) return;
+            if (!player.hasPermission("acheckin.admin")) {
+                messageManager.send(player, "admin.no-permission");
+                return;
+            }
             if (text.equalsIgnoreCase("cancel") || text.equals("取消")) {
                 messageManager.send(player, "admin-gui.chat-cancelled");
                 if (session.onCancel() != null) {

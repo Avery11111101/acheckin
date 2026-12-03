@@ -20,9 +20,12 @@ public class AdminPanelCoordinator {
     private final ChatPromptManager promptManager;
 
     private final AdminMainMenu mainMenu;
+    private final AdminConfigMenu configMenu;
     private final AdminPackMenu packMenu;
+    private final AdminPackEntryMenu packEntryMenu;
     private final AdminRewardMenu rewardMenu;
     private final AdminHolidayMenu holidayMenu;
+    private final AdminCommandMenu commandMenu;
     private final AdminSelectorMenu selectorMenu;
 
     public AdminPanelCoordinator(ConfigManager configManager, MessageManager messageManager,
@@ -36,9 +39,12 @@ public class AdminPanelCoordinator {
         this.promptManager = promptManager;
 
         this.mainMenu = new AdminMainMenu(this);
+        this.configMenu = new AdminConfigMenu(this);
         this.packMenu = new AdminPackMenu(this);
+        this.packEntryMenu = new AdminPackEntryMenu(this);
         this.rewardMenu = new AdminRewardMenu(this);
         this.holidayMenu = new AdminHolidayMenu(this);
+        this.commandMenu = new AdminCommandMenu(this);
         this.selectorMenu = new AdminSelectorMenu(this);
     }
 
@@ -50,21 +56,30 @@ public class AdminPanelCoordinator {
     public ChatPromptManager getPromptManager() { return promptManager; }
 
     public AdminMainMenu mainMenu() { return mainMenu; }
+    public AdminConfigMenu configMenu() { return configMenu; }
     public AdminPackMenu packMenu() { return packMenu; }
+    public AdminPackEntryMenu packEntryMenu() { return packEntryMenu; }
     public AdminRewardMenu rewardMenu() { return rewardMenu; }
     public AdminHolidayMenu holidayMenu() { return holidayMenu; }
+    public AdminCommandMenu commandMenu() { return commandMenu; }
     public AdminSelectorMenu selectorMenu() { return selectorMenu; }
 
     public void openMain(Player player) { mainMenu.open(player); }
+    public void openConfig(Player player) { configMenu.open(player); }
     public void openPackList(Player player, int page) { packMenu.openList(player, page); }
     public void openPackEdit(Player player, String packId) { packMenu.openEdit(player, packId); }
+    public void openPackAppearance(Player player, String packId) { packEntryMenu.openAppearance(player, packId); }
     public void openPackContents(Player player, String packId, AdminGuiHolder.ContentEditMode mode) {
         packMenu.openContents(player, packId, mode);
+    }
+    public void openPackEntryEdit(Player player, String packId, int entryIndex) {
+        packEntryMenu.openEntryEdit(player, packId, entryIndex);
     }
     public void openRewardList(Player player, int page) { rewardMenu.openList(player, page); }
     public void openRewardEdit(Player player, String sectionPath) { rewardMenu.openEdit(player, sectionPath); }
     public void openHolidayList(Player player, int page) { holidayMenu.openList(player, page); }
     public void openHolidayEdit(Player player, String holidayId) { holidayMenu.openEdit(player, holidayId); }
+    public void openCommandList(Player player, String targetId) { commandMenu.open(player, targetId); }
     public void openSelector(Player player, String targetId, String subKey, int page) {
         selectorMenu.open(player, targetId, subKey, page);
     }

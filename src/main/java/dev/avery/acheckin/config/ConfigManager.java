@@ -41,6 +41,10 @@ public class ConfigManager {
         holidaysConfig = YamlConfiguration.loadConfiguration(holidaysFile);
     }
 
+    public void saveMainConfig() {
+        plugin.saveConfig();
+    }
+
     public void saveRewardsConfig() {
         saveYaml(rewardsConfig, rewardsFile, "rewards.yml");
     }

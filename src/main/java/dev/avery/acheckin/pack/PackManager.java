@@ -217,6 +217,10 @@ public class PackManager {
     }
 
     public void openPreview(Player player, String packId) {
+        openPreview(player, packId, null);
+    }
+
+    public void openPreview(Player player, String packId, String boxUuid) {
         RandomPack pack = packs.get(packId);
         if (pack == null) {
             messageManager.send(player, "pack.not-found", Map.of("%pack%", packId));
@@ -225,7 +229,11 @@ public class PackManager {
 
         int rows = Math.max(2, Math.min(6, (int) Math.ceil((pack.entries().size() + 9) / 9.0)));
         int size = rows * 9;
-        PackPreviewHolder holder = new PackPreviewHolder(packId);
+        boolean canOpen = boxUuid != null && !boxUuid.isBlank();
+        int openSlot = canOpen ? size - 6 : -1;
+        int closeSlot = canOpen ? size - 4 : size - 5;
+
+        PackPreviewHolder holder = new PackPreviewHolder(packId, boxUuid, openSlot, closeSlot);
         Component title = messageManager.get("pack.preview-title", Map.of("%pack%", pack.displayName()));
         Inventory inv = Bukkit.createInventory(holder, size, title);
         holder.setInventory(inv);
@@ -249,11 +257,20 @@ public class PackManager {
             inv.setItem(slot++, item);
         }
 
+        if (canOpen) {
+            ItemStack openBtn = new ItemStack(Material.LIME_CONCRETE);
+            ItemMeta openMeta = openBtn.getItemMeta();
+            openMeta.displayName(messageManager.get("pack.preview-open", Map.of()).decoration(TextDecoration.ITALIC, false));
+            openMeta.lore(List.of(messageManager.get("pack.preview-open-lore", Map.of()).decoration(TextDecoration.ITALIC, false)));
+            openBtn.setItemMeta(openMeta);
+            inv.setItem(openSlot, openBtn);
+        }
+
         ItemStack closeBtn = new ItemStack(Material.BARRIER);
         ItemMeta closeMeta = closeBtn.getItemMeta();
         closeMeta.displayName(messageManager.get("pack.preview-close", Map.of()).decoration(TextDecoration.ITALIC, false));
         closeBtn.setItemMeta(closeMeta);
-        inv.setItem(size - 5, closeBtn);
+        inv.setItem(closeSlot, closeBtn);
 
         player.openInventory(inv);
     }
@@ -376,6 +393,11 @@ public class PackManager {
 
     public String getGiftBoxPackId(ItemStack item) {
         return item.getItemMeta().getPersistentDataContainer().get(keyPackId, PersistentDataType.STRING);
+    }
+
+    public String getGiftBoxUuid(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return null;
+        return item.getItemMeta().getPersistentDataContainer().get(keyBoxUuid, PersistentDataType.STRING);
     }
 
     public boolean isGiftBoxExpired(ItemStack item) {

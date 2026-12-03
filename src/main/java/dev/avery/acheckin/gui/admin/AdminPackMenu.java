@@ -11,6 +11,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -99,7 +100,8 @@ public class AdminPackMenu {
                 List.of(
                         "<gray>目前材質：<white>" + (hasCustomApp ? "自訂 NBT 物品" : pack.appearanceMaterial()) + "</white>",
                         "<aqua>拿物品點擊此格</aqua> <gray>將該物品設為禮物盒外觀</gray>",
-                        "<red>Shift + 右鍵</red> <gray>清除自訂外觀</gray>"
+                        "<green>空手左鍵</green> <gray>開啟外觀詳細設定</gray>",
+                        "<red>右鍵</red> <gray>清除自訂外觀</gray>"
                 )));
 
         inv.setItem(13, GuiUtils.button(Material.CLOCK,
@@ -134,7 +136,7 @@ public class AdminPackMenu {
                 )));
 
         inv.setItem(22, GuiUtils.button(Material.OAK_DOOR, "<yellow>返回禮包列表</yellow>", List.of()));
-        inv.setItem(25, GuiUtils.button(Material.TNT, "<red><bold>刪除禮包</bold></red>", List.of("<red>Shift + 右鍵確認永久刪除</red>")));
+        inv.setItem(25, GuiUtils.button(Material.TNT, "<red><bold>刪除禮包</bold></red>", List.of("<red>點擊後於聊天室確認永久刪除</red>")));
 
         player.openInventory(inv);
     }
@@ -160,7 +162,16 @@ public class AdminPackMenu {
                 lore.add(Component.empty());
                 lore.add(GuiUtils.MM.deserialize("<gray>權重：<yellow>" + String.format("%.1f", entry.weight()) + "</yellow> <dark_gray>(" + String.format("%.2f%%", pct) + ")</dark_gray>").decoration(TextDecoration.ITALIC, false));
                 lore.add(GuiUtils.MM.deserialize("<gray>抽中發放數量：<aqua>" + entry.amount() + "</aqua> 個").decoration(TextDecoration.ITALIC, false));
-                lore.add(GuiUtils.MM.deserialize("<dark_gray>左鍵 +1｜右鍵 -1｜Shift+左鍵 輸入｜Shift+右鍵 移除</dark_gray>").decoration(TextDecoration.ITALIC, false));
+                if (!entry.commands().isEmpty()) {
+                    lore.add(GuiUtils.MM.deserialize("<gold>指令獎勵：" + entry.commands().size() + " 條</gold>").decoration(TextDecoration.ITALIC, false));
+                }
+                String hint = switch (mode) {
+                    case WEIGHT -> "<dark_gray>左鍵 +1｜右鍵 -1｜Shift+左鍵 輸入｜Q 移除</dark_gray>";
+                    case AMOUNT -> "<dark_gray>左鍵 +1｜右鍵 -1｜Shift+左鍵 輸入｜Q 移除</dark_gray>";
+                    case DETAILS -> "<green>點擊編輯名稱 / Lore / 指令 / 材質</green>";
+                    case DELETE -> "<red>點擊立即移除此項目</red>";
+                };
+                lore.add(GuiUtils.MM.deserialize(hint).decoration(TextDecoration.ITALIC, false));
                 meta.lore(lore);
                 display.setItemMeta(meta);
             }
@@ -169,17 +180,31 @@ public class AdminPackMenu {
 
         GuiUtils.fillRow(inv, 45, Material.GRAY_STAINED_GLASS_PANE);
         inv.setItem(45, GuiUtils.button(Material.OAK_DOOR, "<yellow>返回禮包設定</yellow>", List.of()));
-        boolean weightMode = mode == AdminGuiHolder.ContentEditMode.WEIGHT;
+        Material modeMat = switch (mode) {
+            case WEIGHT -> Material.ANVIL;
+            case AMOUNT -> Material.CHEST_MINECART;
+            case DETAILS -> Material.WRITABLE_BOOK;
+            case DELETE -> Material.TNT;
+        };
+        String modeTitle = switch (mode) {
+            case WEIGHT -> "<gold><bold>目前模式：調整權重</bold></gold>";
+            case AMOUNT -> "<aqua><bold>目前模式：調整發放數量</bold></aqua>";
+            case DETAILS -> "<green><bold>目前模式：編輯項目詳細資訊</bold></green>";
+            case DELETE -> "<red><bold>目前模式：點擊移除項目</bold></red>";
+        };
         inv.setItem(49, GuiUtils.button(
-                weightMode ? Material.ANVIL : Material.CHEST_MINECART,
-                weightMode ? "<gold><bold>目前模式：調整權重</bold></gold>" : "<aqua><bold>目前模式：調整發放數量</bold></aqua>",
+                modeMat,
+                modeTitle,
                 List.of(
                         "<gray>從背包放入物品至空位，",
                         "<gray>會自動以<yellow>堆疊數量</yellow>作為初始權重與發放量。",
                         "",
-                        "<green>點擊切換調整「權重 / 發放數量」</green>"
+                        "<green>點擊切換：權重 / 數量 / 詳細資訊 / 移除</green>"
                 )
         ));
+        inv.setItem(51, GuiUtils.button(Material.COMMAND_BLOCK,
+                "<green><bold>+ 新增純指令獎勵</bold></green>",
+                List.of("<gray>建立一個執行指令的獎勵項目並編輯")));
         inv.setItem(53, GuiUtils.button(Material.BOOK,
                 "<yellow>統計資訊</yellow>",
                 List.of(
@@ -243,15 +268,17 @@ public class AdminPackMenu {
                     }, () -> openEdit(player, packId));
             case 12 -> {
                 ItemStack cursor = event.getCursor();
-                if (click == ClickType.SHIFT_RIGHT) {
-                    saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), "",
-                            pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
-                    openEdit(player, packId);
-                } else if (cursor != null && !cursor.getType().isAir()) {
+                if (cursor != null && !cursor.getType().isAir()) {
                     String b64 = ItemSerializer.toBase64(ItemSerializer.cloneWithAmount(cursor, 1));
                     saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), b64,
                             pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
                     openEdit(player, packId);
+                } else if (click.isRightClick()) {
+                    saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), "",
+                            pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
+                    openEdit(player, packId);
+                } else {
+                    coordinator.openPackAppearance(player, packId);
                 }
             }
             case 13 -> {
@@ -297,7 +324,7 @@ public class AdminPackMenu {
                 boolean editDaily = click.isLeftClick();
                 coordinator.getPromptManager().prompt(player, editDaily ? "請輸入每日限購次數（0 = 不限）：" : "請輸入總限購次數（0 = 不限）：",
                         input -> {
-                            int val = (int) parseLongSafe(input, editDaily ? pack.dailyLimit() : pack.totalLimit(), 0);
+                            int val = (int) Math.min(Integer.MAX_VALUE, parseLongSafe(input, editDaily ? pack.dailyLimit() : pack.totalLimit(), 0));
                             saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), pack.appearanceItemBase64(),
                                     pack.price(), pack.currency(),
                                     editDaily ? val : pack.dailyLimit(),
@@ -307,12 +334,16 @@ public class AdminPackMenu {
                         }, () -> openEdit(player, packId));
             }
             case 22 -> openList(player, 0);
-            case 25 -> {
-                if (click == ClickType.SHIFT_RIGHT) {
-                    coordinator.getPackManager().deletePack(packId);
-                    openList(player, 0);
-                }
-            }
+            case 25 -> coordinator.getPromptManager().prompt(player,
+                    "請輸入 confirm 確認永久刪除禮包 " + packId + "：",
+                    input -> {
+                        if ("confirm".equalsIgnoreCase(input.trim())) {
+                            coordinator.getPackManager().deletePack(packId);
+                            openList(player, 0);
+                        } else {
+                            openEdit(player, packId);
+                        }
+                    }, () -> openEdit(player, packId));
         }
     }
 
@@ -330,6 +361,10 @@ public class AdminPackMenu {
 
         // 點擊下方玩家背包：允許直接拿取物品，或 Shift+點擊直接放進獎勵箱並依堆疊數量設為權重
         if (rawSlot >= 54) {
+            if (event.getAction() == InventoryAction.COLLECT_TO_CURSOR) {
+                event.setCancelled(true);
+                return;
+            }
             if (event.isShiftClick()) {
                 event.setCancelled(true);
                 ItemStack clicked = event.getCurrentItem();
@@ -348,10 +383,20 @@ public class AdminPackMenu {
             return;
         }
         if (rawSlot == 49) {
-            AdminGuiHolder.ContentEditMode nextMode = mode == AdminGuiHolder.ContentEditMode.WEIGHT
-                    ? AdminGuiHolder.ContentEditMode.AMOUNT
-                    : AdminGuiHolder.ContentEditMode.WEIGHT;
+            AdminGuiHolder.ContentEditMode[] modes = AdminGuiHolder.ContentEditMode.values();
+            AdminGuiHolder.ContentEditMode nextMode = modes[(mode.ordinal() + 1) % modes.length];
             openContents(player, packId, nextMode);
+            return;
+        }
+        if (rawSlot == 51) {
+            if (pack.entries().size() < 45) {
+                List<PackEntry> entries = new ArrayList<>(pack.entries());
+                String id = "cmd_" + UUID.randomUUID().toString().substring(0, 8);
+                entries.add(new PackEntry(id, 10.0, Material.COMMAND_BLOCK, 1,
+                        "<gold>自訂指令獎勵</gold>", List.of(), List.of("give %player% minecraft:diamond 1"), ""));
+                saveEntries(pack, entries);
+                coordinator.openPackEntryEdit(player, packId, entries.size() - 1);
+            }
             return;
         }
         if (rawSlot < 0 || rawSlot >= 45) return;
@@ -371,10 +416,15 @@ public class AdminPackMenu {
 
         PackEntry target = entries.get(rawSlot);
         ClickType click = event.getClick();
-        if (click == ClickType.SHIFT_RIGHT) {
+        if (mode == AdminGuiHolder.ContentEditMode.DELETE || click == ClickType.DROP || click == ClickType.CONTROL_DROP) {
             entries.remove(rawSlot);
             saveEntries(pack, entries);
             openContents(player, packId, mode);
+            return;
+        }
+
+        if (mode == AdminGuiHolder.ContentEditMode.DETAILS) {
+            coordinator.openPackEntryEdit(player, packId, rawSlot);
             return;
         }
 
@@ -383,14 +433,19 @@ public class AdminPackMenu {
                     ? "請輸入此項目的新權重（大於 0）："
                     : "請輸入此項目的實際發放數量（1 ~ 64）：";
             coordinator.getPromptManager().prompt(player, msg, input -> {
-                List<PackEntry> latest = new ArrayList<>(coordinator.getPackManager().getPack(packId).entries());
+                RandomPack latestPack = coordinator.getPackManager().getPack(packId);
+                if (latestPack == null) {
+                    openList(player, 0);
+                    return;
+                }
+                List<PackEntry> latest = new ArrayList<>(latestPack.entries());
                 if (rawSlot < latest.size()) {
                     PackEntry cur = latest.get(rawSlot);
                     PackEntry updated = mode == AdminGuiHolder.ContentEditMode.WEIGHT
                             ? withWeight(cur, Math.max(0.1, parseDoubleSafe(input, cur.weight(), 0.1)))
                             : withAmount(cur, (int) Math.max(1, Math.min(64, parseLongSafe(input, cur.amount(), 1))));
                     latest.set(rawSlot, updated);
-                    saveEntries(coordinator.getPackManager().getPack(packId), latest);
+                    saveEntries(latestPack, latest);
                 }
                 openContents(player, packId, mode);
             }, () -> openContents(player, packId, mode));
@@ -462,7 +517,9 @@ public class AdminPackMenu {
 
     private double parseDoubleSafe(String raw, double fallback, double min) {
         try {
-            return Math.max(min, Double.parseDouble(raw.trim()));
+            double val = Double.parseDouble(raw.trim());
+            if (!Double.isFinite(val)) return fallback;
+            return Math.max(min, val);
         } catch (NumberFormatException e) {
             return fallback;
         }

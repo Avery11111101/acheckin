@@ -19,7 +19,7 @@ Output JAR will be in `build/libs/acheckin-1.0.0.jar`.
 - `/acheckin shop` — Open the Pack Shop GUI (Vault / PlayerPoints)
 - `/acheckin preview <pack>` — Preview weighted random pack contents and percentages
 - `/acheckin update [latest|prerelease|tag]` — Download & replace plugin JAR from GitHub Releases (`latest` for stable, `prerelease` for pre-release, or a specific tag, with Tab completion)
-- `/acheckin admin edit` (alias `gui`) — Open the in-game Admin Chest UI Editor (packs, NBT items, weights, daily/milestone rewards, holiday check-in events, shop pricing)
+- `/acheckin admin edit` (alias `gui`) — Open the in-game Admin Chest UI Editor (global `config.yml` settings, packs & full entry details/appearance/commands, NBT items, weights, daily/milestone/holiday rewards, shop pricing)
 - `/acheckin admin reload` — Reload `config.yml`, `rewards.yml`, `packs.yml`, `holidays.yml`, and `lang/*.yml`
 - `/acheckin admin makeup <player>` — Grant a makeup check-in to a player
 - `/acheckin admin reset <player>` — Reset a player's check-in record
