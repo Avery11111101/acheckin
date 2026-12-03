@@ -2,7 +2,7 @@
 
 [![Minecraft](https://img.shields.io/badge/Paper-26.3-brightgreen.svg)](https://papermc.io/)
 [![Java](https://img.shields.io/badge/Java-25-orange.svg)](https://adoptium.net/)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 專為 **Minecraft Paper 26.3 / Java 25** 設計的現代化每日簽到插件。整合 SQLite 資料儲存、繁體中文／英文雙語系、無損 NBT 加權隨機禮包、可預覽且限時的實體禮物盒、節日特別簽到、禮包商店（支援 Vault / PlayerPoints）、遊戲內管理員箱子編輯介面（GUI）、Discord Webhook 通知，以及 GitHub Release 自動更新機制。
 
@@ -108,3 +108,9 @@ gradle build
 - 🛒 **禮包商店**：整合 Vault 與 PlayerPoints 經濟軟依賴，支援售價與限購機制。
 - 🛠️ **全功能管理員 GUI**：支援於遊戲內箱子介面直接編輯 `config.yml`、禮包、獎勵與節日設定。
 - 🌐 **雙語系與整合**：內建繁體中文／英文語系（含 Discord Webhook i18n），並提供 GitHub Releases 自動更新與 CI/CD 同步發布。
+
+---
+
+## 📄 授權條款
+
+本專案採用 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 授權。
