@@ -22,7 +22,7 @@ public class AdminMainMenu {
 
     public void open(Player player) {
         AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.MAIN);
-        Inventory inv = Bukkit.createInventory(holder, 27, GuiUtils.MM.deserialize("<dark_gold><bold>ACheckIn 管理員編輯面板</bold></dark_gold>"));
+        Inventory inv = Bukkit.createInventory(holder, 27, GuiUtils.MM.deserialize("<gold><bold>ACheckIn 管理員編輯面板</bold></gold>"));
         holder.setInventory(inv);
         GuiUtils.fillBorder(inv, Material.GRAY_STAINED_GLASS_PANE);
 

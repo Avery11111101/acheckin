@@ -31,7 +31,7 @@ public class AdminRewardMenu {
 
     public void openList(Player player, int page) {
         AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.REWARD_LIST, "", "", page, AdminGuiHolder.ContentEditMode.WEIGHT);
-        Inventory inv = Bukkit.createInventory(holder, 54, GuiUtils.MM.deserialize("<aqua><bold>每日與里程碑獎勵管理</bold></gold>"));
+        Inventory inv = Bukkit.createInventory(holder, 54, GuiUtils.MM.deserialize("<aqua><bold>每日與里程碑獎勵管理</bold></aqua>"));
         holder.setInventory(inv);
 
         List<String> sectionPaths = collectRewardSections();
