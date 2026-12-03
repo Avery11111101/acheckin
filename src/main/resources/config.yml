@@ -1,0 +1,51 @@
+# ACheckIn Configuration
+# Server-wide unified language: en_US (default) or zh_TW
+language: "en_US"
+
+check-in:
+  enabled: true
+  # Mode options:
+  #   UTC_DAILY    - Resets daily at a fixed UTC time (e.g., 00:00)
+  #   COOLDOWN_24H - Player can check in again after cooldown-hours; streak breaks after cooldown-hours + grace-hours
+  mode: "UTC_DAILY"
+  utc-reset-time: "00:00"
+  cooldown-hours: 24
+  grace-hours: 24
+
+  join-notify:
+    enabled: true
+    delay-ticks: 20
+
+gift-box:
+  enabled: true
+  # Expiration in hours from the moment the gift box is generated/received. Set <= 0 to disable expiration.
+  default-expire-hours: 24
+  prevent-despawn: false
+  default-appearance:
+    # Supported materials: PLAYER_HEAD (with skull-texture), CHEST, ENDER_CHEST, SHULKER_BOX, etc.
+    material: "PLAYER_HEAD"
+    # Optional Base64 skin texture for PLAYER_HEAD
+    skull-texture: ""
+    custom-model-data: 0
+    # Paper 26.3 item_model key (e.g. "minecraft:bundle" or custom namespace:key). Leave empty to omit.
+    item-model: ""
+
+discord-webhook:
+  enabled: false
+  url: ""
+  username: "ACheckIn"
+  avatar-url: ""
+  events:
+    check-in: true
+    pack-open: true
+    gift-box-open: true
+    admin-action: true
+
+updater:
+  enabled: true
+  # Format: "owner/repo" on GitHub
+  github-repo: "owner/acheckin"
+  notify-admin-on-join: true
+  # DIRECT: deletes and replaces the running plugin JAR directly (ideal for plm), falling back to plugins/update/ if locked
+  # UPDATE_FOLDER: always downloads into plugins/update/ for next restart
+  replace-mode: "DIRECT"

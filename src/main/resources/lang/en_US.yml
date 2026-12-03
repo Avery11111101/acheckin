@@ -1,0 +1,45 @@
+prefix: "<dark_gray>[<gold>ACheckIn</gold>]</dark_gray> "
+
+checkin:
+  disabled: "<red>Daily check-in is currently disabled.</red>"
+  join-reminder: "<yellow>You haven't checked in today! </yellow><click:run_command:'/acheckin'><hover:show_text:'<green>Click to check in now</green>'><green><bold>[Click to Check In]</bold></green></hover></click>"
+  success: "<green>Check-in successful! Streak: <gold>%streak%</gold> day(s) | Total: <gold>%total%</gold> day(s).</green>"
+  already-checked: "<gray>You have already checked in for the current period. Next reset in <white>%remaining%</white>.</gray>"
+  milestone-streak: "<gold>Bonus! You reached a <yellow>%streak%-day</yellow> check-in streak!</gold>"
+  milestone-cumulative: "<gold>Bonus! You reached <yellow>%total%</yellow> total check-ins!</gold>"
+  status: "<aqua>Check-in Status:</aqua> <gray>Streak: <white>%streak%</white> | Total: <white>%total%</white> | Available: <white>%available%</white></gray>"
+
+pack:
+  not-found: "<red>Pack '<yellow>%pack%</yellow>' not found.</red>"
+  preview-title: "<dark_purple>Pack Preview: %pack%</dark_purple>"
+  preview-chance: "<gray>Chance: <yellow>%chance%%</yellow> <dark_gray>(Weight: %weight%)</dark_gray></gray>"
+  preview-close: "<red>Close</red>"
+  opened: "<green>You opened %pack% and received <yellow>%reward%</yellow>!</green>"
+
+giftbox:
+  disabled: "<red>Gift boxes are currently disabled.</red>"
+  lore-pack: "<gray>Pack: <white>%pack%</white></gray>"
+  lore-expire: "<gray>Expires: <yellow>%expire%</yellow></gray>"
+  lore-never-expire: "<gray>Expires: <green>Never</green></gray>"
+  lore-hint-open: "<aqua>Right-click</aqua> <gray>to open for yourself</gray>"
+  lore-hint-preview: "<aqua>Shift + Right-click</aqua> <gray>to preview rewards</gray>"
+  lore-hint-drop: "<aqua>Press Q</aqua> <gray>to drop for another player</gray>"
+  expired: "<red>This gift box has expired and vanished!</red>"
+  given: "<green>Gave <white>%amount%x</white> %pack% gift box to <yellow>%player%</yellow>.</green>"
+
+admin:
+  no-permission: "<red>You do not have permission to use this command.</red>"
+  player-not-found: "<red>Player '<yellow>%player%</yellow>' not found.</red>"
+  reloaded: "<green>ACheckIn configuration, rewards, packs, and language files reloaded.</green>"
+  makeup-success: "<green>Completed makeup check-in for <yellow>%player%</yellow> (Streak: %streak%, Total: %total%).</green>"
+  reset-success: "<yellow>Reset check-in records for <white>%player%</white>.</yellow>"
+  usage: "<yellow>Usage: /acheckin <status|preview <pack>|admin <makeup|reset|reload|givebox>|update [tag]></yellow>"
+
+updater:
+  checking: "<gray>Checking GitHub for updates...</gray>"
+  up-to-date: "<green>ACheckIn is up to date (v%version%).</green>"
+  available-notify: "<gold>[ACheckIn]</gold> <yellow>New version <white>%latest%</white> is available (current: <white>%current%</white>)! </yellow><click:run_command:'/acheckin update %latest%'><hover:show_text:'<green>Click to download and update</green>'><green><bold>[Update Now]</bold></green></hover></click>"
+  downloading: "<yellow>Downloading release <white>%tag%</white> from GitHub...</yellow>"
+  updated-direct: "<green>Updated to <white>%tag%</white>! Existing JAR replaced—you can reload with plm or restart.</green>"
+  updated-folder: "<yellow>Downloaded <white>%tag%</white> to plugins/update/ (running JAR was locked). Restart the server to apply.</yellow>"
+  failed: "<red>Update failed: %error%</red>"

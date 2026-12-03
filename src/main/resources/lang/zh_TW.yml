@@ -1,0 +1,45 @@
+prefix: "<dark_gray>[<gold>ACheckIn</gold>]</dark_gray> "
+
+checkin:
+  disabled: "<red>每日簽到功能目前已停用。</red>"
+  join-reminder: "<yellow>你今天還沒有簽到喔！</yellow><click:run_command:'/acheckin'><hover:show_text:'<green>點擊立即簽到</green>'><green><bold>【點我簽到】</bold></green></hover></click>"
+  success: "<green>簽到成功！目前連續簽到：<gold>%streak%</gold> 天｜累積簽到：<gold>%total%</gold> 天。</green>"
+  already-checked: "<gray>你在本週期已經簽到過了，距離下次可簽到還有 <white>%remaining%</white>。</gray>"
+  milestone-streak: "<gold>恭喜達成連續簽到 <yellow>%streak% 天</yellow> 里程碑！</gold>"
+  milestone-cumulative: "<gold>恭喜達成累積簽到 <yellow>%total% 天</yellow> 里程碑！</gold>"
+  status: "<aqua>簽到狀態：</aqua><gray>連續 <white>%streak%</white> 天｜累積 <white>%total%</white> 天｜可簽到：<white>%available%</white></gray>"
+
+pack:
+  not-found: "<red>找不到禮包「<yellow>%pack%</yellow>」。</red>"
+  preview-title: "<dark_purple>禮包預覽：%pack%</dark_purple>"
+  preview-chance: "<gray>獲得機率：<yellow>%chance%%</yellow> <dark_gray>（權重：%weight%）</dark_gray></gray>"
+  preview-close: "<red>關閉</red>"
+  opened: "<green>你開啟了 %pack%，獲得了 <yellow>%reward%</yellow>！</green>"
+
+giftbox:
+  disabled: "<red>禮物盒功能目前已停用。</red>"
+  lore-pack: "<gray>禮包內容：<white>%pack%</white></gray>"
+  lore-expire: "<gray>有效期限：<yellow>%expire%</yellow></gray>"
+  lore-never-expire: "<gray>有效期限：<green>永久有效</green></gray>"
+  lore-hint-open: "<aqua>右鍵</aqua> <gray>自己開啟禮物盒</gray>"
+  lore-hint-preview: "<aqua>Shift + 右鍵</aqua> <gray>預覽禮包機率與內容</gray>"
+  lore-hint-drop: "<aqua>按 Q 丟出</aqua> <gray>轉交給其他玩家拾取</gray>"
+  expired: "<red>這個禮物盒已經超過使用期限並作廢了！</red>"
+  given: "<green>已發送 <white>%amount% 個</white> %pack% 禮物盒給 <yellow>%player%</yellow>。</green>"
+
+admin:
+  no-permission: "<red>你沒有權限使用此指令。</red>"
+  player-not-found: "<red>找不到玩家「<yellow>%player%</yellow>」。</red>"
+  reloaded: "<green>已重新載入 ACheckIn 設定檔、獎勵、禮包與語系檔。</green>"
+  makeup-success: "<green>已為 <yellow>%player%</yellow> 完成補簽（連續：%streak% 天，累積：%total% 天）。</green>"
+  reset-success: "<yellow>已重設 <white>%player%</white> 的簽到紀錄。</yellow>"
+  usage: "<yellow>用法：/acheckin <status|preview <禮包>|admin <makeup|reset|reload|givebox>|update [tag]></yellow>"
+
+updater:
+  checking: "<gray>正在從 GitHub 檢查版本更新...</gray>"
+  up-to-date: "<green>ACheckIn 目前已是最新版本（v%version%）。</green>"
+  available-notify: "<gold>[ACheckIn]</gold> <yellow>偵測到新版本 <white>%latest%</white>（目前：<white>%current%</white>）！</yellow><click:run_command:'/acheckin update %latest%'><hover:show_text:'<green>點擊下載並更新</green>'><green><bold>【立即更新】</bold></green></hover></click>"
+  downloading: "<yellow>正在從 GitHub 下載版本 <white>%tag%</white>...</yellow>"
+  updated-direct: "<green>已更新至 <white>%tag%</white>！原插件 JAR 已替換，可使用 plm 重載或重啟伺服器套用。</green>"
+  updated-folder: "<yellow>已將 <white>%tag%</white> 下載至 plugins/update/（原 JAR 正被系統鎖定），請重啟伺服器套用。</yellow>"
+  failed: "<red>更新失敗：%error%</red>"

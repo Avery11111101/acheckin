@@ -1,0 +1,32 @@
+# Daily Check-In Rewards Configuration
+# Placeholders in commands: %player%, %streak%, %total%
+
+daily:
+  enabled: true
+  commands:
+    - "give %player% minecraft:emerald 1"
+  packs: []
+  gift-boxes: []
+
+streak:
+  "3":
+    commands:
+      - "give %player% minecraft:gold_ingot 5"
+    packs:
+      - "starter_pack"
+    gift-boxes: []
+  "7":
+    commands:
+      - "give %player% minecraft:diamond 3"
+    packs: []
+    gift-boxes:
+      - "weekly_gift_box"
+
+cumulative:
+  "10":
+    commands:
+      - "give %player% minecraft:netherite_scrap 1"
+    packs:
+      - "starter_pack"
+    gift-boxes:
+      - "weekly_gift_box"

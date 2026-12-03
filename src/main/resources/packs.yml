@@ -1,0 +1,74 @@
+# Weighted Random Packs & Gift Boxes Configuration
+packs:
+  starter_pack:
+    display-name: "<gold><bold>Starter Random Pack</bold></gold>"
+    expire-hours: 24
+    appearance:
+      material: "PLAYER_HEAD"
+      skull-texture: ""
+      custom-model-data: 0
+      item-model: ""
+    entries:
+      iron:
+        weight: 50.0
+        material: "IRON_INGOT"
+        amount: 8
+        name: "<white>Iron Ingots x8</white>"
+        lore:
+          - "<gray>Common supply drop</gray>"
+        commands: []
+      gold:
+        weight: 30.0
+        material: "GOLD_INGOT"
+        amount: 4
+        name: "<yellow>Gold Ingots x4</yellow>"
+        lore:
+          - "<gray>Uncommon supply drop</gray>"
+        commands: []
+      diamond:
+        weight: 15.0
+        material: "DIAMOND"
+        amount: 2
+        name: "<aqua>Diamonds x2</aqua>"
+        lore:
+          - "<gray>Rare treasure</gray>"
+        commands: []
+      emerald_bundle:
+        weight: 5.0
+        material: "EMERALD_BLOCK"
+        amount: 1
+        name: "<green><bold>Emerald Block</bold></green>"
+        lore:
+          - "<gray>Jackpot reward!</gray>"
+        commands: []
+
+  weekly_gift_box:
+    display-name: "<light_purple><bold>Weekly Gift Box</bold></light_purple>"
+    expire-hours: 24
+    appearance:
+      material: "CHEST"
+      skull-texture: ""
+      custom-model-data: 0
+      item-model: ""
+    entries:
+      golden_apple:
+        weight: 45.0
+        material: "GOLDEN_APPLE"
+        amount: 3
+        name: "<gold>Golden Apples x3</gold>"
+        lore: []
+        commands: []
+      enchanted_apple:
+        weight: 10.0
+        material: "ENCHANTED_GOLDEN_APPLE"
+        amount: 1
+        name: "<light_purple><bold>Enchanted Golden Apple</bold></light_purple>"
+        lore: []
+        commands: []
+      diamond_pack:
+        weight: 45.0
+        material: "DIAMOND"
+        amount: 5
+        name: "<aqua>Diamonds x5</aqua>"
+        lore: []
+        commands: []

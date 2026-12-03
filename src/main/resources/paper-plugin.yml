@@ -1,0 +1,14 @@
+name: acheckin
+version: '${version}'
+main: dev.avery.acheckin.ACheckInPlugin
+api-version: '26.3'
+description: Daily check-in plugin with weighted random packs, gift boxes, i18n, Discord webhook, and GitHub updater.
+authors:
+  - Avery
+permissions:
+  acheckin.use:
+    description: Allows using daily check-in and previewing packs.
+    default: true
+  acheckin.admin:
+    description: Allows admin commands, updates, and receiving update notifications.
+    default: op
