@@ -1,0 +1,20 @@
+# 節日特殊簽到設定檔
+# 可透過 /acheckin admin edit 在遊戲內箱子介面直接建立、啟用與放入含 NBT 的節日獎勵物品
+holidays:
+  christmas:
+    enabled: false
+    display-name: "<red><bold>聖誕節特別簽到</bold></red>"
+    # 每年活動日期區間（格式 MM-dd，支援跨年如 12-25 ~ 01-02）
+    start-date: "12-24"
+    end-date: "12-26"
+    # true = 整個活動期間限領一次；false = 活動期間每日簽到皆可疊加領取
+    once-per-event: true
+    # 透過管理員箱子介面放入的無損 NBT 物品（Base64）
+    items: []
+    # 直接開啟的隨機禮包 ID
+    packs:
+      - "starter_pack"
+    # 發放的實體禮物盒 ID
+    gift-boxes:
+      - "weekly_gift_box"
+    commands: []

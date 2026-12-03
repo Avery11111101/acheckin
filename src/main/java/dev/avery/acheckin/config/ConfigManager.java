@@ -5,13 +5,18 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
+import java.io.IOException;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 
 public class ConfigManager {
     private final JavaPlugin plugin;
+    private File rewardsFile;
+    private File packsFile;
+    private File holidaysFile;
     private FileConfiguration rewardsConfig;
     private FileConfiguration packsConfig;
+    private FileConfiguration holidaysConfig;
 
     public ConfigManager(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -23,11 +28,38 @@ public class ConfigManager {
         plugin.reloadConfig();
         saveResourceIfAbsent("rewards.yml");
         saveResourceIfAbsent("packs.yml");
+        saveResourceIfAbsent("holidays.yml");
         saveResourceIfAbsent("lang/en_US.yml");
         saveResourceIfAbsent("lang/zh_TW.yml");
 
-        rewardsConfig = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "rewards.yml"));
-        packsConfig = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "packs.yml"));
+        rewardsFile = new File(plugin.getDataFolder(), "rewards.yml");
+        packsFile = new File(plugin.getDataFolder(), "packs.yml");
+        holidaysFile = new File(plugin.getDataFolder(), "holidays.yml");
+
+        rewardsConfig = YamlConfiguration.loadConfiguration(rewardsFile);
+        packsConfig = YamlConfiguration.loadConfiguration(packsFile);
+        holidaysConfig = YamlConfiguration.loadConfiguration(holidaysFile);
+    }
+
+    public void saveRewardsConfig() {
+        saveYaml(rewardsConfig, rewardsFile, "rewards.yml");
+    }
+
+    public void savePacksConfig() {
+        saveYaml(packsConfig, packsFile, "packs.yml");
+    }
+
+    public void saveHolidaysConfig() {
+        saveYaml(holidaysConfig, holidaysFile, "holidays.yml");
+    }
+
+    private void saveYaml(FileConfiguration config, File file, String name) {
+        if (config == null || file == null) return;
+        try {
+            config.save(file);
+        } catch (IOException e) {
+            plugin.getLogger().severe("儲存 " + name + " 失敗：" + e.getMessage());
+        }
     }
 
     private void saveResourceIfAbsent(String path) {
@@ -47,6 +79,10 @@ public class ConfigManager {
 
     public FileConfiguration getPacksConfig() {
         return packsConfig;
+    }
+
+    public FileConfiguration getHolidaysConfig() {
+        return holidaysConfig;
     }
 
     public String getLanguage() {

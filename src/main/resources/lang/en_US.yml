@@ -7,6 +7,7 @@ checkin:
   already-checked: "<gray>You have already checked in for the current period. Next reset in <white>%remaining%</white>.</gray>"
   milestone-streak: "<gold>Bonus! You reached a <yellow>%streak%-day</yellow> check-in streak!</gold>"
   milestone-cumulative: "<gold>Bonus! You reached <yellow>%total%</yellow> total check-ins!</gold>"
+  holiday-bonus: "<red><bold>Holiday Special!</bold></red> <yellow>You received bonus rewards for %holiday%<yellow>!</yellow>"
   status: "<aqua>Check-in Status:</aqua> <gray>Streak: <white>%streak%</white> | Total: <white>%total%</white> | Available: <white>%available%</white></gray>"
 
 pack:
@@ -34,7 +35,20 @@ admin:
   makeup-success: "<green>Completed makeup check-in for <yellow>%player%</yellow> (Streak: %streak%, Total: %total%).</green>"
   reset-success: "<yellow>Reset check-in records for <white>%player%</white>.</yellow>"
   reset-cooldown-success: "<green>Reset check-in cooldown for <yellow>%player%</yellow> (streak and total preserved); they can check in now.</green>"
-  usage: "<yellow>Usage: /acheckin <status|preview <pack>|admin <makeup|reset|resetcooldown|reload|givebox>|update [latest|prerelease|tag]></yellow>"
+  usage: "<yellow>Usage: /acheckin <status|shop|preview <pack>|admin <edit|makeup|reset|resetcooldown|reload|givebox>|update [latest|prerelease|tag]></yellow>"
+
+shop:
+  title: "<gold><bold>ACheckIn Pack Shop</bold></gold>"
+  empty: "<gray>There are currently no packs available in the shop.</gray>"
+  economy-unavailable: "<red><yellow>%currency%</yellow> is currently unavailable. Please contact an administrator.</red>"
+  limit-daily: "<red>You have reached the daily purchase limit (<yellow>%limit%</yellow>) for this pack.</red>"
+  limit-total: "<red>You have reached the total purchase limit (<yellow>%limit%</yellow>) for this pack.</red>"
+  insufficient-funds: "<red>Insufficient balance! Price: <yellow>%price%</yellow>.</red>"
+  purchased: "<green>Purchased %pack% <green>for <yellow>%price%</yellow>!</green>"
+
+admin-gui:
+  chat-prompt: "<aqua>%prompt%</aqua> <dark_gray>(Type 'cancel' to abort)</dark_gray>"
+  chat-cancelled: "<yellow>Input cancelled.</yellow>"
 
 updater:
   checking: "<gray>Checking GitHub for updates...</gray>"
@@ -44,3 +58,23 @@ updater:
   updated-direct: "<green>Updated to <white>%tag%</white>! Existing JAR replaced—you can reload with plm or restart.</green>"
   updated-folder: "<yellow>Downloaded <white>%tag%</white> to plugins/update/ (running JAR was locked). Restart the server to apply.</yellow>"
   failed: "<red>Update failed: %error%</red>"
+
+discord:
+  check-in:
+    title: "Daily Check-In"
+    description: "Player: **%player%**\nStreak: `%streak%` | Total: `%total%`"
+  admin-makeup:
+    title: "Admin Makeup Check-In"
+    description: "Admin: **%admin%**\nTarget: **%player%**\nNew Streak: `%streak%` | Total: `%total%`"
+  admin-reset:
+    title: "Admin Check-In Reset"
+    description: "Admin: **%admin%**\nTarget: **%player%**"
+  admin-reset-cooldown:
+    title: "Admin Cooldown Reset"
+    description: "Admin: **%admin%**\nTarget: **%player%**\nPreserved Streak: `%streak%` | Total: `%total%`"
+  pack-open:
+    title: "Random Pack Opened"
+    description: "Player: **%player%**\nPack: `%pack%`\nReward: `%reward%`"
+  gift-box-open:
+    title: "Gift Box Opened"
+    description: "Player: **%player%**\nPack: `%pack%`\nReward: `%reward%`"

@@ -1,0 +1,63 @@
+package dev.avery.acheckin.pack;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+
+import java.util.Base64;
+
+/**
+ * Paper 原生 ItemStack 無損 NBT / DataComponents Base64 序列化工具。
+ */
+public final class ItemSerializer {
+    private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
+
+    private ItemSerializer() {}
+
+    /**
+     * 將 ItemStack（含完整 NBT / DataComponents）序列化為 Base64 字串。
+     */
+    public static String toBase64(ItemStack item) {
+        if (item == null || item.getType().isAir()) return null;
+        return Base64.getEncoder().encodeToString(item.serializeAsBytes());
+    }
+
+    /**
+     * 從 Base64 字串反序列化還原完整 ItemStack；失敗時回傳 null。
+     */
+    public static ItemStack fromBase64(String base64) {
+        if (base64 == null || base64.isBlank()) return null;
+        try {
+            byte[] bytes = Base64.getDecoder().decode(base64);
+            return ItemStack.deserializeBytes(bytes);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * 複製 ItemStack 並指定堆疊數量（不超過材質最大堆疊上限）。
+     */
+    public static ItemStack cloneWithAmount(ItemStack source, int amount) {
+        ItemStack copy = source.clone();
+        copy.setAmount(Math.max(1, Math.min(amount, copy.getMaxStackSize())));
+        return copy;
+    }
+
+    /**
+     * 取得物品的可讀顯示名稱（優先取自訂 displayName，否則取材質名稱）。
+     */
+    public static String getDisplayName(ItemStack item) {
+        if (item == null) return "AIR";
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null && meta.hasDisplayName()) {
+            Component comp = meta.displayName();
+            if (comp != null) {
+                String plain = PLAIN.serialize(comp);
+                if (!plain.isBlank()) return plain;
+            }
+        }
+        return item.getType().name();
+    }
+}

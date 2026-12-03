@@ -1,9 +1,15 @@
 package dev.avery.acheckin;
 
 import dev.avery.acheckin.checkin.CheckInManager;
+import dev.avery.acheckin.checkin.HolidayManager;
 import dev.avery.acheckin.checkin.RewardManager;
 import dev.avery.acheckin.command.ACheckInCommand;
 import dev.avery.acheckin.config.ConfigManager;
+import dev.avery.acheckin.economy.EconomyService;
+import dev.avery.acheckin.gui.ChatPromptManager;
+import dev.avery.acheckin.gui.admin.AdminGuiListener;
+import dev.avery.acheckin.gui.admin.AdminPanelCoordinator;
+import dev.avery.acheckin.gui.shop.PackShopMenu;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.listener.PlayerListener;
 import dev.avery.acheckin.pack.PackManager;
@@ -33,18 +39,35 @@ public class ACheckInPlugin extends JavaPlugin {
             return;
         }
 
-        DiscordWebhookService webhookService = new DiscordWebhookService(this, configManager);
+        DiscordWebhookService webhookService = new DiscordWebhookService(this, configManager, messageManager);
+        EconomyService economyService = new EconomyService(this);
         PackManager packManager = new PackManager(this, configManager, messageManager, webhookService);
-        RewardManager rewardManager = new RewardManager(configManager, messageManager, packManager);
+        HolidayManager holidayManager = new HolidayManager(configManager);
+        RewardManager rewardManager = new RewardManager(this, configManager, messageManager, packManager, databaseManager, holidayManager);
         CheckInManager checkInManager = new CheckInManager(this, configManager, messageManager, databaseManager, rewardManager, webhookService);
         GitHubUpdater updater = new GitHubUpdater(this, configManager);
 
-        getServer().getPluginManager().registerEvents(
+        ChatPromptManager promptManager = new ChatPromptManager(this, messageManager);
+        AdminPanelCoordinator adminPanel = new AdminPanelCoordinator(
+                configManager, messageManager, packManager, holidayManager, economyService, promptManager
+        );
+        PackShopMenu packShopMenu = new PackShopMenu(
+                this, configManager, messageManager, packManager, economyService, databaseManager
+        );
+
+        var pm = getServer().getPluginManager();
+        pm.registerEvents(
                 new PlayerListener(this, configManager, messageManager, databaseManager, checkInManager, packManager, updater),
                 this
         );
+        pm.registerEvents(promptManager, this);
+        pm.registerEvents(new AdminGuiListener(adminPanel), this);
+        pm.registerEvents(packShopMenu, this);
 
-        ACheckInCommand command = new ACheckInCommand(this, configManager, messageManager, databaseManager, checkInManager, packManager, updater);
+        ACheckInCommand command = new ACheckInCommand(
+                this, configManager, messageManager, databaseManager, checkInManager,
+                packManager, updater, holidayManager, economyService, adminPanel, packShopMenu
+        );
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, commands ->
                 commands.registrar().register(command.build().build(), "Daily check-in main command", List.of("checkin"))
         );

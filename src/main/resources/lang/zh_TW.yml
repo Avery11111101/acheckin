@@ -7,6 +7,7 @@ checkin:
   already-checked: "<gray>你在本週期已經簽到過了，距離下次可簽到還有 <white>%remaining%</white>。</gray>"
   milestone-streak: "<gold>恭喜達成連續簽到 <yellow>%streak% 天</yellow> 里程碑！</gold>"
   milestone-cumulative: "<gold>恭喜達成累積簽到 <yellow>%total% 天</yellow> 里程碑！</gold>"
+  holiday-bonus: "<red><bold>節日特別獎勵！</bold></red> <yellow>已額外發放「%holiday%<yellow>」專屬好禮！</yellow>"
   status: "<aqua>簽到狀態：</aqua><gray>連續 <white>%streak%</white> 天｜累積 <white>%total%</white> 天｜可簽到：<white>%available%</white></gray>"
 
 pack:
@@ -34,7 +35,20 @@ admin:
   makeup-success: "<green>已為 <yellow>%player%</yellow> 完成補簽（連續：%streak% 天，累積：%total% 天）。</green>"
   reset-success: "<yellow>已重設 <white>%player%</white> 的簽到紀錄。</yellow>"
   reset-cooldown-success: "<green>已重置 <yellow>%player%</yellow> 的簽到冷卻（保留連續與累積天數），現在可立即簽到。</green>"
-  usage: "<yellow>用法：/acheckin <status|preview <禮包>|admin <makeup|reset|resetcooldown|reload|givebox>|update [latest|prerelease|tag]></yellow>"
+  usage: "<yellow>用法：/acheckin <status|shop|preview <禮包>|admin <edit|makeup|reset|resetcooldown|reload|givebox>|update [latest|prerelease|tag]></yellow>"
+
+shop:
+  title: "<gold><bold>ACheckIn 禮包商店</bold></gold>"
+  empty: "<gray>目前商店中沒有任何上架中的禮包。</gray>"
+  economy-unavailable: "<red>目前無法使用「<yellow>%currency%</yellow>」，請聯繫管理員確認經濟插件狀態。</red>"
+  limit-daily: "<red>你今日購買此禮包已達上限（<yellow>%limit%</yellow> 次）。</red>"
+  limit-total: "<red>你購買此禮包已達帳號總上限（<yellow>%limit%</yellow> 次）。</red>"
+  insufficient-funds: "<red>餘額不足！購買需要 <yellow>%price%</yellow>。</red>"
+  purchased: "<green>購買成功！已花費 <yellow>%price%</yellow> 購買 %pack%<green>。</green>"
+
+admin-gui:
+  chat-prompt: "<aqua>%prompt%</aqua> <dark_gray>（輸入 cancel 可取消）</dark_gray>"
+  chat-cancelled: "<yellow>已取消輸入操作。</yellow>"
 
 updater:
   checking: "<gray>正在從 GitHub 檢查版本更新...</gray>"
@@ -44,3 +58,23 @@ updater:
   updated-direct: "<green>已更新至 <white>%tag%</white>！原插件 JAR 已替換，可使用 plm 重載或重啟伺服器套用。</green>"
   updated-folder: "<yellow>已將 <white>%tag%</white> 下載至 plugins/update/（原 JAR 正被系統鎖定），請重啟伺服器套用。</yellow>"
   failed: "<red>更新失敗：%error%</red>"
+
+discord:
+  check-in:
+    title: "每日簽到"
+    description: "玩家：**%player%**\n連續簽到：`%streak%` 天｜累積簽到：`%total%` 天"
+  admin-makeup:
+    title: "管理員補簽"
+    description: "管理員：**%admin%**\n目標玩家：**%player%**\n目前連續：`%streak%` 天｜累積：`%total%` 天"
+  admin-reset:
+    title: "管理員重設簽到紀錄"
+    description: "管理員：**%admin%**\n目標玩家：**%player%**"
+  admin-reset-cooldown:
+    title: "管理員重置簽到冷卻"
+    description: "管理員：**%admin%**\n目標玩家：**%player%**\n保留連續：`%streak%` 天｜累積：`%total%` 天"
+  pack-open:
+    title: "開啟隨機禮包"
+    description: "玩家：**%player%**\n禮包：`%pack%`\n獲得獎勵：`%reward%`"
+  gift-box-open:
+    title: "開啟禮物盒"
+    description: "玩家：**%player%**\n禮包：`%pack%`\n獲得獎勵：`%reward%`"

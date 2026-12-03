@@ -7,7 +7,11 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.avery.acheckin.checkin.CheckInManager;
+import dev.avery.acheckin.checkin.HolidayManager;
 import dev.avery.acheckin.config.ConfigManager;
+import dev.avery.acheckin.economy.EconomyService;
+import dev.avery.acheckin.gui.admin.AdminPanelCoordinator;
+import dev.avery.acheckin.gui.shop.PackShopMenu;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.PackManager;
 import dev.avery.acheckin.storage.DatabaseManager;
@@ -34,10 +38,16 @@ public class ACheckInCommand {
     private final CheckInManager checkInManager;
     private final PackManager packManager;
     private final GitHubUpdater updater;
+    private final HolidayManager holidayManager;
+    private final EconomyService economyService;
+    private final AdminPanelCoordinator adminPanel;
+    private final PackShopMenu packShopMenu;
 
     public ACheckInCommand(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                            DatabaseManager databaseManager, CheckInManager checkInManager,
-                           PackManager packManager, GitHubUpdater updater) {
+                           PackManager packManager, GitHubUpdater updater,
+                           HolidayManager holidayManager, EconomyService economyService,
+                           AdminPanelCoordinator adminPanel, PackShopMenu packShopMenu) {
         this.plugin = plugin;
         this.configManager = configManager;
         this.messageManager = messageManager;
@@ -45,6 +55,10 @@ public class ACheckInCommand {
         this.checkInManager = checkInManager;
         this.packManager = packManager;
         this.updater = updater;
+        this.holidayManager = holidayManager;
+        this.economyService = economyService;
+        this.adminPanel = adminPanel;
+        this.packShopMenu = packShopMenu;
     }
 
     public LiteralArgumentBuilder<CommandSourceStack> build() {
@@ -70,6 +84,12 @@ public class ACheckInCommand {
                                     ));
                                 })
                         );
+                    }
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("shop").executes(ctx -> {
+                    if (ctx.getSource().getSender() instanceof Player player) {
+                        packShopMenu.open(player, 0);
                     }
                     return Command.SINGLE_SUCCESS;
                 }))
@@ -105,7 +125,21 @@ public class ACheckInCommand {
                             configManager.reloadAll();
                             messageManager.reload();
                             packManager.reload();
+                            holidayManager.reload();
+                            economyService.hook();
                             messageManager.send(ctx.getSource().getSender(), "admin.reloaded");
+                            return Command.SINGLE_SUCCESS;
+                        }))
+                        .then(Commands.literal("edit").executes(ctx -> {
+                            if (ctx.getSource().getSender() instanceof Player player) {
+                                adminPanel.openMain(player);
+                            }
+                            return Command.SINGLE_SUCCESS;
+                        }))
+                        .then(Commands.literal("gui").executes(ctx -> {
+                            if (ctx.getSource().getSender() instanceof Player player) {
+                                adminPanel.openMain(player);
+                            }
                             return Command.SINGLE_SUCCESS;
                         }))
                         .then(Commands.literal("makeup")

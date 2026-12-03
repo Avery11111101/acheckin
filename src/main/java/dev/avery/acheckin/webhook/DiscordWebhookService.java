@@ -1,6 +1,7 @@
 package dev.avery.acheckin.webhook;
 
 import dev.avery.acheckin.config.ConfigManager;
+import dev.avery.acheckin.i18n.MessageManager;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.net.URI;
@@ -9,18 +10,30 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 
 public class DiscordWebhookService {
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
+    private final MessageManager messageManager;
     private final HttpClient httpClient;
 
-    public DiscordWebhookService(JavaPlugin plugin, ConfigManager configManager) {
+    public DiscordWebhookService(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager) {
         this.plugin = plugin;
         this.configManager = configManager;
+        this.messageManager = messageManager;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
+    }
+
+    /**
+     * 依目前設定的語系檔發送 Discord Webhook 事件通知。
+     */
+    public void sendLocalizedEvent(String eventKey, String messageKeyPrefix, int color, Map<String, String> placeholders) {
+        String title = messageManager.getPlain(messageKeyPrefix + ".title", placeholders);
+        String description = messageManager.getPlain(messageKeyPrefix + ".description", placeholders);
+        sendEvent(eventKey, title, description, color);
     }
 
     public void sendEvent(String eventKey, String title, String description, int color) {

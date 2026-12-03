@@ -3,6 +3,7 @@ package dev.avery.acheckin.pack;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import dev.avery.acheckin.config.ConfigManager;
+import dev.avery.acheckin.economy.CurrencyType;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.webhook.DiscordWebhookService;
 import net.kyori.adventure.text.Component;
@@ -26,8 +27,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,7 +49,7 @@ public class PackManager {
     private final NamespacedKey keyBoxUuid;
     private final NamespacedKey keyExpireAt;
 
-    private final Map<String, RandomPack> packs = new HashMap<>();
+    private final Map<String, RandomPack> packs = new LinkedHashMap<>();
 
     public PackManager(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager, DiscordWebhookService webhookService) {
         this.plugin = plugin;
@@ -83,6 +85,12 @@ public class PackManager {
                     ? appSec.getInt("custom-model-data", 0)
                     : (globalApp != null ? globalApp.getInt("custom-model-data", 0) : 0);
             String itemModel = getStringOrFallback(appSec, globalApp, "item-model", "");
+            String appItemBase64 = appSec != null ? appSec.getString("item-base64", "") : "";
+
+            double price = Math.max(0.0, sec.getDouble("shop.price", 0.0));
+            CurrencyType currency = CurrencyType.parse(sec.getString("shop.currency", "VAULT"));
+            int dailyLimit = Math.max(0, sec.getInt("shop.daily-limit", 0));
+            int totalLimit = Math.max(0, sec.getInt("shop.total-limit", 0));
 
             List<PackEntry> entries = new ArrayList<>();
             double totalWeight = 0.0;
@@ -94,18 +102,99 @@ public class PackManager {
                     if (eSec == null) continue;
                     double weight = Math.max(0.0, eSec.getDouble("weight", 1.0));
                     if (weight <= 0.0) continue;
+                    String itemBase64 = eSec.getString("item-base64", "");
                     Material mat = Material.matchMaterial(eSec.getString("material", "STONE"));
                     if (mat == null) mat = Material.STONE;
                     int amount = Math.max(1, eSec.getInt("amount", 1));
                     String name = eSec.getString("name", mat.name());
                     List<String> lore = eSec.getStringList("lore");
                     List<String> cmds = eSec.getStringList("commands");
-                    entries.add(new PackEntry(entryId, weight, mat, amount, name, lore, cmds));
+                    entries.add(new PackEntry(entryId, weight, mat, amount, name, lore, cmds, itemBase64));
                     totalWeight += weight;
                 }
             }
-            packs.put(packId, new RandomPack(packId, displayName, expireHours, appMat, skullTex, cmd, itemModel, entries, totalWeight));
+            packs.put(packId, new RandomPack(
+                    packId, displayName, expireHours,
+                    appMat, skullTex, cmd, itemModel, appItemBase64,
+                    price, currency, dailyLimit, totalLimit,
+                    entries, totalWeight
+            ));
         }
+    }
+
+    public Collection<RandomPack> getAllPacks() {
+        return Collections.unmodifiableCollection(packs.values());
+    }
+
+    /**
+     * 建立新禮包並立即寫入 packs.yml。
+     */
+    public RandomPack createPack(String packId) {
+        RandomPack created = new RandomPack(
+                packId, "<gold><bold>" + packId + "</bold></gold>",
+                24L, "CHEST", "", 0, "", "",
+                0.0, CurrencyType.VAULT, 0, 0,
+                new ArrayList<>(), 0.0
+        );
+        savePack(created);
+        return packs.get(packId);
+    }
+
+    /**
+     * 刪除禮包並同步移除 packs.yml 設定。
+     */
+    public void deletePack(String packId) {
+        packs.remove(packId);
+        configManager.getPacksConfig().set("packs." + packId, null);
+        configManager.savePacksConfig();
+    }
+
+    /**
+     * 將 RandomPack 完整寫回 packs.yml 並更新快取。
+     */
+    public void savePack(RandomPack pack) {
+        var cfg = configManager.getPacksConfig();
+        String base = "packs." + pack.id();
+        cfg.set(base, null);
+        cfg.set(base + ".display-name", pack.displayName());
+        cfg.set(base + ".expire-hours", pack.expireHours());
+        cfg.set(base + ".appearance.material", pack.appearanceMaterial());
+        cfg.set(base + ".appearance.skull-texture", pack.skullTexture());
+        cfg.set(base + ".appearance.custom-model-data", pack.customModelData());
+        cfg.set(base + ".appearance.item-model", pack.itemModel());
+        if (pack.appearanceItemBase64() != null && !pack.appearanceItemBase64().isBlank()) {
+            cfg.set(base + ".appearance.item-base64", pack.appearanceItemBase64());
+        }
+        cfg.set(base + ".shop.price", pack.price());
+        cfg.set(base + ".shop.currency", pack.currency().name());
+        cfg.set(base + ".shop.daily-limit", pack.dailyLimit());
+        cfg.set(base + ".shop.total-limit", pack.totalLimit());
+
+        double totalWeight = 0.0;
+        for (PackEntry entry : pack.entries()) {
+            String eBase = base + ".entries." + entry.id();
+            cfg.set(eBase + ".weight", entry.weight());
+            cfg.set(eBase + ".amount", entry.amount());
+            if (entry.serializedItem() != null && !entry.serializedItem().isBlank()) {
+                cfg.set(eBase + ".item-base64", entry.serializedItem());
+            } else {
+                cfg.set(eBase + ".material", entry.material().name());
+                cfg.set(eBase + ".name", entry.displayName());
+                cfg.set(eBase + ".lore", entry.lore());
+            }
+            if (entry.commands() != null && !entry.commands().isEmpty()) {
+                cfg.set(eBase + ".commands", entry.commands());
+            }
+            totalWeight += entry.weight();
+        }
+        configManager.savePacksConfig();
+        packs.put(pack.id(), new RandomPack(
+                pack.id(), pack.displayName(), pack.expireHours(),
+                pack.appearanceMaterial(), pack.skullTexture(), pack.customModelData(), pack.itemModel(),
+                pack.appearanceItemBase64(),
+                pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(),
+                List.copyOf(pack.entries()), totalWeight
+        ));
     }
 
     private String getStringOrFallback(ConfigurationSection primary, ConfigurationSection fallback, String key, String def) {
@@ -144,21 +233,19 @@ public class PackManager {
         int slot = 0;
         for (PackEntry entry : pack.entries()) {
             if (slot >= size - 9) break;
-            ItemStack item = new ItemStack(entry.material(), Math.min(entry.amount(), entry.material().getMaxStackSize()));
+            ItemStack item = entry.buildItemStack(miniMessage);
             ItemMeta meta = item.getItemMeta();
-            meta.displayName(miniMessage.deserialize(entry.displayName()).decoration(TextDecoration.ITALIC, false));
-            List<Component> lore = new ArrayList<>();
-            for (String line : entry.lore()) {
-                lore.add(miniMessage.deserialize(line).decoration(TextDecoration.ITALIC, false));
+            if (meta != null) {
+                List<Component> lore = meta.hasLore() && meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+                double pct = pack.totalWeight() > 0 ? (entry.weight() / pack.totalWeight()) * 100.0 : 0.0;
+                String chanceStr = String.format("%.2f", pct);
+                String weightStr = String.format("%.1f", entry.weight());
+                lore.add(Component.empty());
+                lore.add(messageManager.get("pack.preview-chance", Map.of("%chance%", chanceStr, "%weight%", weightStr))
+                        .decoration(TextDecoration.ITALIC, false));
+                meta.lore(lore);
+                item.setItemMeta(meta);
             }
-            double pct = pack.totalWeight() > 0 ? (entry.weight() / pack.totalWeight()) * 100.0 : 0.0;
-            String chanceStr = String.format("%.2f", pct);
-            String weightStr = String.format("%.1f", entry.weight());
-            lore.add(Component.empty());
-            lore.add(messageManager.get("pack.preview-chance", Map.of("%chance%", chanceStr, "%weight%", weightStr))
-                    .decoration(TextDecoration.ITALIC, false));
-            meta.lore(lore);
-            item.setItemMeta(meta);
             inv.setItem(slot++, item);
         }
 
@@ -190,18 +277,7 @@ public class PackManager {
         }
 
         if (chosen.commands().isEmpty()) {
-            ItemStack reward = new ItemStack(chosen.material(), chosen.amount());
-            ItemMeta meta = reward.getItemMeta();
-            meta.displayName(miniMessage.deserialize(chosen.displayName()).decoration(TextDecoration.ITALIC, false));
-            if (!chosen.lore().isEmpty()) {
-                List<Component> lore = new ArrayList<>();
-                for (String l : chosen.lore()) {
-                    lore.add(miniMessage.deserialize(l).decoration(TextDecoration.ITALIC, false));
-                }
-                meta.lore(lore);
-            }
-            reward.setItemMeta(meta);
-            giveItemSafe(player, reward);
+            giveItemSafe(player, chosen.buildItemStack(miniMessage));
         } else {
             for (String cmd : chosen.commands()) {
                 String parsed = cmd.replace("%player%", player.getName());
@@ -209,19 +285,26 @@ public class PackManager {
             }
         }
 
+        String rewardLabel = chosen.resolveDisplayLabel(miniMessage);
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.2f);
         messageManager.send(player, "pack.opened", Map.of(
                 "%pack%", pack.displayName(),
-                "%reward%", chosen.displayName()
+                "%reward%", rewardLabel
         ));
 
         String eventKey = isGiftBox ? "gift-box-open" : "pack-open";
-        String title = isGiftBox ? "Gift Box Opened" : "Random Pack Opened";
-        webhookService.sendEvent(
+        String msgKey = isGiftBox ? "discord.gift-box-open" : "discord.pack-open";
+        String packName = messageManager.stripMiniMessageTags(pack.displayName());
+        String rewardName = messageManager.stripMiniMessageTags(rewardLabel);
+        webhookService.sendLocalizedEvent(
                 eventKey,
-                title,
-                "Player: **" + player.getName() + "**\nPack: `" + packId + "`\nReward: `" + chosen.id() + "`",
-                isGiftBox ? 0xAA00AA : 0x55FF55
+                msgKey,
+                isGiftBox ? 0xAA00AA : 0x55FF55,
+                Map.of(
+                        "%player%", player.getName(),
+                        "%pack%", packName.isEmpty() ? packId : packName,
+                        "%reward%", rewardName.isEmpty() ? chosen.id() : rewardName
+                )
         );
     }
 
@@ -229,26 +312,33 @@ public class PackManager {
         RandomPack pack = packs.get(packId);
         if (pack == null) return null;
 
-        Material mat = Material.matchMaterial(pack.appearanceMaterial());
-        if (mat == null) mat = Material.CHEST;
-        ItemStack item = new ItemStack(mat);
-        ItemMeta meta = item.getItemMeta();
-
-        if (mat == Material.PLAYER_HEAD && meta instanceof SkullMeta skullMeta && !pack.skullTexture().isEmpty()) {
-            PlayerProfile profile = Bukkit.createProfile(UUID.randomUUID());
-            profile.setProperty(new ProfileProperty("textures", pack.skullTexture()));
-            skullMeta.setPlayerProfile(profile);
+        ItemStack item = null;
+        if (pack.appearanceItemBase64() != null && !pack.appearanceItemBase64().isBlank()) {
+            item = ItemSerializer.fromBase64(pack.appearanceItemBase64());
         }
-
-        if (pack.customModelData() > 0) {
-            meta.setCustomModelData(pack.customModelData());
-        }
-        if (!pack.itemModel().isEmpty()) {
-            NamespacedKey modelKey = NamespacedKey.fromString(pack.itemModel());
-            if (modelKey != null) {
-                meta.setItemModel(modelKey);
+        if (item == null || item.getType().isAir()) {
+            Material mat = Material.matchMaterial(pack.appearanceMaterial());
+            if (mat == null) mat = Material.CHEST;
+            item = new ItemStack(mat);
+            ItemMeta baseMeta = item.getItemMeta();
+            if (mat == Material.PLAYER_HEAD && baseMeta instanceof SkullMeta skullMeta && !pack.skullTexture().isEmpty()) {
+                PlayerProfile profile = Bukkit.createProfile(UUID.randomUUID());
+                profile.setProperty(new ProfileProperty("textures", pack.skullTexture()));
+                skullMeta.setPlayerProfile(profile);
             }
+            if (pack.customModelData() > 0) {
+                baseMeta.setCustomModelData(pack.customModelData());
+            }
+            if (!pack.itemModel().isEmpty()) {
+                NamespacedKey modelKey = NamespacedKey.fromString(pack.itemModel());
+                if (modelKey != null) {
+                    baseMeta.setItemModel(modelKey);
+                }
+            }
+            item.setItemMeta(baseMeta);
         }
+        item.setAmount(1);
+        ItemMeta meta = item.getItemMeta();
 
         meta.displayName(miniMessage.deserialize(pack.displayName()).decoration(TextDecoration.ITALIC, false));
 

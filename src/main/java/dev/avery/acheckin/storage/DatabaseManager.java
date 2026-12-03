@@ -38,6 +38,24 @@ public class DatabaseManager {
                     last_checkin_epoch BIGINT NOT NULL DEFAULT 0
                 )
             """);
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS holiday_claims (
+                    uuid TEXT NOT NULL,
+                    holiday_id TEXT NOT NULL,
+                    cycle_key TEXT NOT NULL,
+                    claimed_at BIGINT NOT NULL,
+                    PRIMARY KEY (uuid, holiday_id, cycle_key)
+                )
+            """);
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS pack_purchases (
+                    uuid TEXT NOT NULL,
+                    pack_id TEXT NOT NULL,
+                    purchase_date TEXT NOT NULL,
+                    count INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (uuid, pack_id, purchase_date)
+                )
+            """);
         }
     }
 
@@ -103,6 +121,87 @@ public class DatabaseManager {
                 ps.executeUpdate();
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to reset player check-in data: " + e.getMessage());
+            }
+        });
+    }
+
+    public CompletableFuture<Boolean> hasClaimedHoliday(UUID uuid, String holidayId, String cycleKey) {
+        return CompletableFuture.supplyAsync(() -> {
+            String sql = "SELECT 1 FROM holiday_claims WHERE uuid = ? AND holiday_id = ? AND cycle_key = ?";
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, holidayId);
+                ps.setString(3, cycleKey);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next();
+                }
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to check holiday claim: " + e.getMessage());
+                return false;
+            }
+        });
+    }
+
+    public CompletableFuture<Void> recordHolidayClaim(UUID uuid, String holidayId, String cycleKey) {
+        return CompletableFuture.runAsync(() -> {
+            String sql = """
+                INSERT OR IGNORE INTO holiday_claims (uuid, holiday_id, cycle_key, claimed_at)
+                VALUES (?, ?, ?, ?)
+            """;
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, holidayId);
+                ps.setString(3, cycleKey);
+                ps.setLong(4, System.currentTimeMillis());
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to record holiday claim: " + e.getMessage());
+            }
+        });
+    }
+
+    /**
+     * 查詢玩家對指定禮包的購買次數：{今日購買次數, 歷史總購買次數}。
+     */
+    public CompletableFuture<int[]> getPackPurchaseStats(UUID uuid, String packId, String todayDate) {
+        return CompletableFuture.supplyAsync(() -> {
+            int daily = 0;
+            int total = 0;
+            String sql = "SELECT purchase_date, count FROM pack_purchases WHERE uuid = ? AND pack_id = ?";
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, packId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        int c = rs.getInt("count");
+                        total += c;
+                        if (todayDate.equals(rs.getString("purchase_date"))) {
+                            daily += c;
+                        }
+                    }
+                }
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to query pack purchase stats: " + e.getMessage());
+            }
+            return new int[]{daily, total};
+        });
+    }
+
+    public CompletableFuture<Void> recordPackPurchase(UUID uuid, String packId, String todayDate) {
+        return CompletableFuture.runAsync(() -> {
+            String sql = """
+                INSERT INTO pack_purchases (uuid, pack_id, purchase_date, count)
+                VALUES (?, ?, ?, 1)
+                ON CONFLICT(uuid, pack_id, purchase_date) DO UPDATE SET
+                    count = count + 1
+            """;
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, packId);
+                ps.setString(3, todayDate);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to record pack purchase: " + e.getMessage());
             }
         });
     }

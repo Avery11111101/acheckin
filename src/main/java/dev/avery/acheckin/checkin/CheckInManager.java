@@ -117,11 +117,15 @@ public class CheckInManager {
                                     "%total%", String.valueOf(nextTotal)
                             ));
                             rewardManager.grantRewards(player, nextStreak, nextTotal);
-                            webhookService.sendEvent(
+                            webhookService.sendLocalizedEvent(
                                     "check-in",
-                                    "Daily Check-In",
-                                    "Player: **" + name + "**\nStreak: `" + nextStreak + "` | Total: `" + nextTotal + "`",
-                                    0x00AAFF
+                                    "discord.check-in",
+                                    0x00AAFF,
+                                    Map.of(
+                                            "%player%", name,
+                                            "%streak%", String.valueOf(nextStreak),
+                                            "%total%", String.valueOf(nextTotal)
+                                    )
                             );
                         })
                 );
@@ -140,11 +144,16 @@ public class CheckInManager {
                         if (target.isOnline()) {
                             rewardManager.grantRewards(target, nextStreak, nextTotal);
                         }
-                        webhookService.sendEvent(
+                        webhookService.sendLocalizedEvent(
                                 "admin-action",
-                                "Admin Makeup Check-In",
-                                "Admin: **" + adminName + "**\nTarget: **" + target.getName() + "**\nNew Streak: `" + nextStreak + "` | Total: `" + nextTotal + "`",
-                                0xFFAA00
+                                "discord.admin-makeup",
+                                0xFFAA00,
+                                Map.of(
+                                        "%admin%", adminName,
+                                        "%player%", target.getName(),
+                                        "%streak%", String.valueOf(nextStreak),
+                                        "%total%", String.valueOf(nextTotal)
+                                )
                         );
                         onSuccess.accept(nextStreak, nextTotal);
                         onDone.run();
@@ -156,11 +165,14 @@ public class CheckInManager {
     public void resetPlayer(UUID uuid, String targetName, String adminName, Runnable onDone) {
         databaseManager.resetPlayer(uuid).thenRun(() ->
                 Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
-                    webhookService.sendEvent(
+                    webhookService.sendLocalizedEvent(
                             "admin-action",
-                            "Admin Check-In Reset",
-                            "Admin: **" + adminName + "**\nTarget: **" + targetName + "**",
-                            0xFF5555
+                            "discord.admin-reset",
+                            0xFF5555,
+                            Map.of(
+                                    "%admin%", adminName,
+                                    "%player%", targetName
+                            )
                     );
                     onDone.run();
                 })
@@ -180,11 +192,16 @@ public class CheckInManager {
             );
             databaseManager.savePlayer(updated).thenRun(() ->
                     Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
-                        webhookService.sendEvent(
+                        webhookService.sendLocalizedEvent(
                                 "admin-action",
-                                "Admin Cooldown Reset",
-                                "Admin: **" + adminName + "**\nTarget: **" + target.getName() + "**\nPreserved Streak: `" + data.streak() + "` | Total: `" + data.totalDays() + "`",
-                                0x55FF55
+                                "discord.admin-reset-cooldown",
+                                0x55FF55,
+                                Map.of(
+                                        "%admin%", adminName,
+                                        "%player%", target.getName(),
+                                        "%streak%", String.valueOf(data.streak()),
+                                        "%total%", String.valueOf(data.totalDays())
+                                )
                         );
                         onDone.run();
                     })

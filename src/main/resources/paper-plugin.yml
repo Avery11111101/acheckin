@@ -5,6 +5,16 @@ api-version: '26.3'
 description: Daily check-in plugin with weighted random packs, gift boxes, i18n, Discord webhook, and GitHub updater.
 authors:
   - Avery
+dependencies:
+  server:
+    Vault:
+      load: BEFORE
+      required: false
+      join-classpath: true
+    PlayerPoints:
+      load: BEFORE
+      required: false
+      join-classpath: true
 permissions:
   acheckin.use:
     description: Allows using daily check-in and previewing packs.

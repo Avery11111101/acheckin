@@ -41,13 +41,34 @@ public class MessageManager {
     }
 
     public Component parse(String raw, Map<String, String> placeholders) {
+        return miniMessage.deserialize(applyPlaceholders(raw, placeholders));
+    }
+
+    /**
+     * 取得套用佔位符後的純文字訊息（保留原始字串中的 Markdown，不經 MiniMessage 解析）。
+     */
+    public String getPlain(String key, Map<String, String> placeholders) {
+        return applyPlaceholders(getRaw(key), placeholders);
+    }
+
+    /**
+     * 移除字串中的 MiniMessage 標籤，供外部純文字或 Discord Webhook 使用。
+     */
+    public String stripMiniMessageTags(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        return miniMessage.stripTags(text);
+    }
+
+    private String applyPlaceholders(String raw, Map<String, String> placeholders) {
         String processed = raw;
         if (placeholders != null) {
             for (Map.Entry<String, String> entry : placeholders.entrySet()) {
                 processed = processed.replace(entry.getKey(), entry.getValue());
             }
         }
-        return miniMessage.deserialize(processed);
+        return processed;
     }
 
     public Component get(String key, Map<String, String> placeholders) {
