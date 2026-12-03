@@ -1,40 +1,55 @@
-# ACheckIn Configuration
-# Server-wide unified language: en_US (default) or zh_TW
-language: "en_US"
+# ACheckIn 插件設定檔
+# 全伺服器統一語系：zh_TW（繁體中文）或 en_US（英文）
+language: "zh_TW"
 
 check-in:
+  # 是否啟用每日簽到功能
   enabled: true
-  # Mode options:
-  #   UTC_DAILY    - Resets daily at a fixed UTC time (e.g., 00:00)
-  #   COOLDOWN_24H - Player can check in again after cooldown-hours; streak breaks after cooldown-hours + grace-hours
+  # 簽到重置模式選項：
+  #   UTC_DAILY    - 每日於固定 UTC 時間重置（例如 00:00，對應台灣時間 UTC+8 為 08:00）
+  #   COOLDOWN_24H - 玩家簽到後需等待 cooldown-hours 小時才可再次簽到；超過 cooldown-hours + grace-hours 則連續天數中斷
   mode: "UTC_DAILY"
+  # UTC_DAILY 模式下的每日重置時間（24 小時制 HH:mm）
   utc-reset-time: "00:00"
+  # COOLDOWN_24H 模式下的簽到冷卻小時數
   cooldown-hours: 24
+  # COOLDOWN_24H 模式下的連續簽到容錯寬限小時數
   grace-hours: 24
 
+  # 玩家登入時若尚未簽到是否發送提醒
   join-notify:
     enabled: true
+    # 登入後延遲發送提醒的 tick 數（20 ticks = 1 秒）
     delay-ticks: 20
 
 gift-box:
+  # 是否啟用實體禮物盒功能
   enabled: true
-  # Expiration in hours from the moment the gift box is generated/received. Set <= 0 to disable expiration.
+  # 禮物盒自生成／發放起的有效期限（小時）。設為 <= 0 代表永久有效（不過期）
   default-expire-hours: 24
+  # 丟出在地面上的禮物盒是否防止自然消失
   prevent-despawn: false
+  # 預設禮物盒外觀設定（各禮包可在 packs.yml 自行覆寫）
   default-appearance:
-    # Supported materials: PLAYER_HEAD (with skull-texture), CHEST, ENDER_CHEST, SHULKER_BOX, etc.
+    # 支援材質：PLAYER_HEAD（可搭配 skull-texture）、CHEST、ENDER_CHEST、SHULKER_BOX 等
     material: "PLAYER_HEAD"
-    # Optional Base64 skin texture for PLAYER_HEAD
+    # PLAYER_HEAD 專用的 Base64 頭顱材質貼圖（留空使用預設頭顱）
     skull-texture: ""
+    # 自訂模型編號（CustomModelData），0 代表不使用
     custom-model-data: 0
-    # Paper 26.3 item_model key (e.g. "minecraft:bundle" or custom namespace:key). Leave empty to omit.
+    # Paper 26.3 item_model 鍵值（例如 "minecraft:bundle" 或自訂 "namespace:key"），留空代表不設定
     item-model: ""
 
 discord-webhook:
+  # 是否啟用 Discord Webhook 紀錄通知
   enabled: false
+  # Discord Webhook URL
   url: ""
+  # Webhook 顯示名稱
   username: "ACheckIn"
+  # Webhook 頭像圖片網址（可留空）
   avatar-url: ""
+  # 各事件通知開關
   events:
     check-in: true
     pack-open: true
@@ -42,8 +57,11 @@ discord-webhook:
     admin-action: true
 
 updater:
+  # 是否啟用 GitHub Release 自動更新檢查與下載功能
   enabled: true
+  # 擁有 acheckin.admin 權限的管理員登入時是否提醒有新版本
   notify-admin-on-join: true
-  # DIRECT: deletes and replaces the running plugin JAR directly (ideal for plm), falling back to plugins/update/ if locked
-  # UPDATE_FOLDER: always downloads into plugins/update/ for next restart
+  # 更新替換模式：
+  #   DIRECT        - 直接刪除並替換執行中的插件 JAR（適合搭配 plm 熱重載）；若被系統鎖定則自動改存至 plugins/update/
+  #   UPDATE_FOLDER - 永遠下載至 plugins/update/，於下次重啟伺服器時套用
   replace-mode: "DIRECT"

@@ -166,4 +166,43 @@ public class CheckInManager {
                 })
         );
     }
+
+    public void resetCooldown(Player target, String adminName, Runnable onDone) {
+        long now = System.currentTimeMillis();
+        databaseManager.loadPlayer(target.getUniqueId(), target.getName()).thenAccept(data -> {
+            long adjustedEpoch = computeResetCooldownEpoch(data, now);
+            PlayerCheckInData updated = new PlayerCheckInData(
+                    target.getUniqueId(),
+                    target.getName(),
+                    data.streak(),
+                    data.totalDays(),
+                    adjustedEpoch
+            );
+            databaseManager.savePlayer(updated).thenRun(() ->
+                    Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                        webhookService.sendEvent(
+                                "admin-action",
+                                "Admin Cooldown Reset",
+                                "Admin: **" + adminName + "**\nTarget: **" + target.getName() + "**\nPreserved Streak: `" + data.streak() + "` | Total: `" + data.totalDays() + "`",
+                                0x55FF55
+                        );
+                        onDone.run();
+                    })
+            );
+        });
+    }
+
+    private long computeResetCooldownEpoch(PlayerCheckInData data, long nowMillis) {
+        if (data.lastCheckInEpoch() <= 0 && data.streak() <= 0) {
+            return 0L;
+        }
+        if ("COOLDOWN_24H".equals(configManager.getCheckInMode())) {
+            long cooldownMillis = configManager.getCooldownHours() * 3600_000L;
+            long extraOffset = configManager.getGraceHours() > 0 ? 1000L : 0L;
+            return Math.max(1L, nowMillis - cooldownMillis - extraOffset);
+        } else {
+            long currentCycleStart = getCurrentUtcCycleStartMillis(nowMillis);
+            return Math.max(1L, currentCycleStart - 1000L);
+        }
+    }
 }

@@ -33,7 +33,8 @@ admin:
   reloaded: "<green>ACheckIn configuration, rewards, packs, and language files reloaded.</green>"
   makeup-success: "<green>Completed makeup check-in for <yellow>%player%</yellow> (Streak: %streak%, Total: %total%).</green>"
   reset-success: "<yellow>Reset check-in records for <white>%player%</white>.</yellow>"
-  usage: "<yellow>Usage: /acheckin <status|preview <pack>|admin <makeup|reset|reload|givebox>|update [tag]></yellow>"
+  reset-cooldown-success: "<green>Reset check-in cooldown for <yellow>%player%</yellow> (streak and total preserved); they can check in now.</green>"
+  usage: "<yellow>Usage: /acheckin <status|preview <pack>|admin <makeup|reset|resetcooldown|reload|givebox>|update [latest|prerelease|tag]></yellow>"
 
 updater:
   checking: "<gray>Checking GitHub for updates...</gray>"

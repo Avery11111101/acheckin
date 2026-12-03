@@ -17,10 +17,11 @@ Output JAR will be in `build/libs/acheckin-1.0.0.jar`.
 - `/acheckin` (alias `/checkin`) — Perform daily check-in
 - `/acheckin status` — View current streak, total days, and availability
 - `/acheckin preview <pack>` — Preview weighted random pack contents and percentages
-- `/acheckin update [tag]` — Download & replace plugin JAR from GitHub Releases (latest or specified tag)
+- `/acheckin update [latest|prerelease|tag]` — Download & replace plugin JAR from GitHub Releases (`latest` for stable, `prerelease` for pre-release, or a specific tag, with Tab completion)
 - `/acheckin admin reload` — Reload `config.yml`, `rewards.yml`, `packs.yml`, and `lang/*.yml`
 - `/acheckin admin makeup <player>` — Grant a makeup check-in to a player
 - `/acheckin admin reset <player>` — Reset a player's check-in record
+- `/acheckin admin resetcooldown <player>` — Reset a player's check-in cooldown while preserving streak and total days
 - `/acheckin admin givebox <player> <pack> [amount]` — Give a gift box item to a player
 
 ## Configuration Highlights

@@ -33,7 +33,8 @@ admin:
   reloaded: "<green>已重新載入 ACheckIn 設定檔、獎勵、禮包與語系檔。</green>"
   makeup-success: "<green>已為 <yellow>%player%</yellow> 完成補簽（連續：%streak% 天，累積：%total% 天）。</green>"
   reset-success: "<yellow>已重設 <white>%player%</white> 的簽到紀錄。</yellow>"
-  usage: "<yellow>用法：/acheckin <status|preview <禮包>|admin <makeup|reset|reload|givebox>|update [tag]></yellow>"
+  reset-cooldown-success: "<green>已重置 <yellow>%player%</yellow> 的簽到冷卻（保留連續與累積天數），現在可立即簽到。</green>"
+  usage: "<yellow>用法：/acheckin <status|preview <禮包>|admin <makeup|reset|resetcooldown|reload|givebox>|update [latest|prerelease|tag]></yellow>"
 
 updater:
   checking: "<gray>正在從 GitHub 檢查版本更新...</gray>"

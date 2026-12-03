@@ -4,6 +4,8 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.avery.acheckin.checkin.CheckInManager;
 import dev.avery.acheckin.config.ConfigManager;
 import dev.avery.acheckin.i18n.MessageManager;
@@ -12,13 +14,17 @@ import dev.avery.acheckin.storage.DatabaseManager;
 import dev.avery.acheckin.updater.GitHubUpdater;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.command.brigadier.MessageComponentSerializer;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 public class ACheckInCommand {
     private final JavaPlugin plugin;
@@ -87,6 +93,7 @@ public class ACheckInCommand {
                             return Command.SINGLE_SUCCESS;
                         })
                         .then(Commands.argument("tag", StringArgumentType.word())
+                                .suggests((ctx, builder) -> suggestUpdateTargets(builder))
                                 .executes(ctx -> {
                                     String tag = StringArgumentType.getString(ctx, "tag");
                                     runUpdate(ctx.getSource().getSender(), tag);
@@ -103,6 +110,7 @@ public class ACheckInCommand {
                         }))
                         .then(Commands.literal("makeup")
                                 .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
                                         .executes(ctx -> {
                                             CommandSender sender = ctx.getSource().getSender();
                                             String targetName = StringArgumentType.getString(ctx, "player");
@@ -121,6 +129,7 @@ public class ACheckInCommand {
                                         })))
                         .then(Commands.literal("reset")
                                 .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
                                         .executes(ctx -> {
                                             CommandSender sender = ctx.getSource().getSender();
                                             String targetName = StringArgumentType.getString(ctx, "player");
@@ -133,8 +142,24 @@ public class ACheckInCommand {
                                                     messageManager.send(sender, "admin.reset-success", Map.of("%player%", target.getName())));
                                             return Command.SINGLE_SUCCESS;
                                         })))
+                        .then(Commands.literal("resetcooldown")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
+                                        .executes(ctx -> {
+                                            CommandSender sender = ctx.getSource().getSender();
+                                            String targetName = StringArgumentType.getString(ctx, "player");
+                                            Player target = Bukkit.getPlayerExact(targetName);
+                                            if (target == null) {
+                                                messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName));
+                                                return Command.SINGLE_SUCCESS;
+                                            }
+                                            checkInManager.resetCooldown(target, sender.getName(), () ->
+                                                    messageManager.send(sender, "admin.reset-cooldown-success", Map.of("%player%", target.getName())));
+                                            return Command.SINGLE_SUCCESS;
+                                        })))
                         .then(Commands.literal("givebox")
                                 .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
                                         .then(Commands.argument("pack", StringArgumentType.word())
                                                 .suggests((ctx, builder) -> {
                                                     packManager.getPackIds().forEach(builder::suggest);
@@ -182,6 +207,27 @@ public class ACheckInCommand {
                 "%pack%", packId,
                 "%player%", target.getName()
         ));
+    }
+
+    private CompletableFuture<Suggestions> suggestUpdateTargets(SuggestionsBuilder builder) {
+        String remaining = builder.getRemainingLowerCase();
+        if ("latest".startsWith(remaining)) {
+            builder.suggest("latest", MessageComponentSerializer.message().serialize(Component.text("正式版最新 (Latest Stable)")));
+        }
+        if ("prerelease".startsWith(remaining)) {
+            builder.suggest("prerelease", MessageComponentSerializer.message().serialize(Component.text("測試版最新 (Latest Pre-release)")));
+        }
+        return builder.buildFuture();
+    }
+
+    private CompletableFuture<Suggestions> suggestOnlinePlayers(SuggestionsBuilder builder) {
+        String remaining = builder.getRemainingLowerCase();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (player.getName().toLowerCase(Locale.ROOT).startsWith(remaining)) {
+                builder.suggest(player.getName());
+            }
+        }
+        return builder.buildFuture();
     }
 
     private void runUpdate(CommandSender sender, String tag) {

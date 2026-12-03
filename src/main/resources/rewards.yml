@@ -1,6 +1,7 @@
-# Daily Check-In Rewards Configuration
-# Placeholders in commands: %player%, %streak%, %total%
+# 每日簽到獎勵設定檔
+# 指令可用佔位符：%player%（玩家名稱）、%streak%（連續簽到天數）、%total%（累積簽到天數）
 
+# 每次簽到固定發放的基礎獎勵
 daily:
   enabled: true
   commands:
@@ -8,6 +9,7 @@ daily:
   packs: []
   gift-boxes: []
 
+# 連續簽到里程碑獎勵（鍵值為連續天數）
 streak:
   "3":
     commands:
@@ -22,6 +24,7 @@ streak:
     gift-boxes:
       - "weekly_gift_box"
 
+# 累積簽到里程碑獎勵（鍵值為累積總天數）
 cumulative:
   "10":
     commands:

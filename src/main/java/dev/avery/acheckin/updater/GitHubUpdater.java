@@ -1,5 +1,9 @@
 package dev.avery.acheckin.updater;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.avery.acheckin.ACheckInPlugin;
 import dev.avery.acheckin.config.ConfigManager;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -14,19 +18,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public class GitHubUpdater {
     private static final String GITHUB_REPO = "Avery11111101/acheckin";
-    private static final Pattern TAG_PATTERN = Pattern.compile("\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
-    private static final Pattern ASSET_URL_PATTERN = Pattern.compile("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.jar)\"");
 
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
     private final HttpClient httpClient;
     private volatile String latestCachedTag;
+    private volatile String latestPrereleaseCachedTag;
 
     public GitHubUpdater(JavaPlugin plugin, ConfigManager configManager) {
         this.plugin = plugin;
@@ -49,10 +51,24 @@ public class GitHubUpdater {
         return latestCachedTag;
     }
 
+    public String getLatestPrereleaseCachedTag() {
+        return latestPrereleaseCachedTag;
+    }
+
     public CompletableFuture<ReleaseInfo> fetchRelease(String tagOrNull) {
-        String endpoint = (tagOrNull == null || tagOrNull.isBlank())
-                ? "https://api.github.com/repos/" + GITHUB_REPO + "/releases/latest"
-                : "https://api.github.com/repos/" + GITHUB_REPO + "/releases/tags/" + tagOrNull.trim();
+        String normalized = tagOrNull == null ? "" : tagOrNull.trim();
+        String lower = normalized.toLowerCase(Locale.ROOT);
+        boolean isLatestStable = normalized.isEmpty() || lower.equals("latest") || lower.equals("stable");
+        boolean isLatestPrerelease = lower.equals("prerelease") || lower.equals("beta") || lower.equals("dev");
+
+        String endpoint;
+        if (isLatestStable) {
+            endpoint = "https://api.github.com/repos/" + GITHUB_REPO + "/releases/latest";
+        } else if (isLatestPrerelease) {
+            endpoint = "https://api.github.com/repos/" + GITHUB_REPO + "/releases?per_page=20";
+        } else {
+            endpoint = "https://api.github.com/repos/" + GITHUB_REPO + "/releases/tags/" + normalized;
+        }
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(endpoint))
@@ -67,22 +83,51 @@ public class GitHubUpdater {
                     if (resp.statusCode() != 200) {
                         throw new RuntimeException("GitHub API returned HTTP " + resp.statusCode());
                     }
-                    String body = resp.body();
-                    Matcher tagMatcher = TAG_PATTERN.matcher(body);
-                    if (!tagMatcher.find()) {
-                        throw new RuntimeException("No tag_name found in GitHub release response.");
+                    if (isLatestPrerelease) {
+                        ReleaseInfo info = findLatestPrerelease(resp.body());
+                        latestPrereleaseCachedTag = info.tag();
+                        return info;
                     }
-                    String tag = tagMatcher.group(1);
-                    Matcher assetMatcher = ASSET_URL_PATTERN.matcher(body);
-                    if (!assetMatcher.find()) {
-                        throw new RuntimeException("No .jar asset found in release " + tag);
+                    JsonObject obj = JsonParser.parseString(resp.body()).getAsJsonObject();
+                    ReleaseInfo info = parseReleaseObject(obj);
+                    if (isLatestStable) {
+                        latestCachedTag = info.tag();
                     }
-                    String url = assetMatcher.group(1);
-                    if (tagOrNull == null || tagOrNull.isBlank()) {
-                        latestCachedTag = tag;
-                    }
-                    return new ReleaseInfo(tag, url);
+                    return info;
                 });
+    }
+
+    private ReleaseInfo findLatestPrerelease(String jsonArrayBody) {
+        JsonArray releases = JsonParser.parseString(jsonArrayBody).getAsJsonArray();
+        for (JsonElement element : releases) {
+            if (!element.isJsonObject()) continue;
+            JsonObject obj = element.getAsJsonObject();
+            boolean draft = obj.has("draft") && obj.get("draft").getAsBoolean();
+            boolean prerelease = obj.has("prerelease") && obj.get("prerelease").getAsBoolean();
+            if (!draft && prerelease) {
+                return parseReleaseObject(obj);
+            }
+        }
+        throw new RuntimeException("No pre-release found on GitHub.");
+    }
+
+    private ReleaseInfo parseReleaseObject(JsonObject obj) {
+        if (!obj.has("tag_name") || obj.get("tag_name").isJsonNull()) {
+            throw new RuntimeException("No tag_name found in GitHub release response.");
+        }
+        String tag = obj.get("tag_name").getAsString();
+        if (obj.has("assets") && obj.get("assets").isJsonArray()) {
+            for (JsonElement assetEl : obj.getAsJsonArray("assets")) {
+                if (!assetEl.isJsonObject()) continue;
+                JsonObject asset = assetEl.getAsJsonObject();
+                if (!asset.has("browser_download_url")) continue;
+                String url = asset.get("browser_download_url").getAsString();
+                if (url.endsWith(".jar")) {
+                    return new ReleaseInfo(tag, url);
+                }
+            }
+        }
+        throw new RuntimeException("No .jar asset found in release " + tag);
     }
 
     public boolean isNewer(String remoteTag) {
