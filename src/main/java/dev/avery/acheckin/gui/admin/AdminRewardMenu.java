@@ -81,7 +81,7 @@ public class AdminRewardMenu {
             if (meta != null) {
                 List<Component> lore = meta.hasLore() && meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
                 lore.add(Component.empty());
-                lore.add(GuiUtils.MM.deserialize("<red>Shift + 右鍵 移除此物品獎勵</red>").decoration(TextDecoration.ITALIC, false));
+                lore.add(GuiUtils.MM.deserialize("<red>右鍵 移除此物品獎勵</red>").decoration(TextDecoration.ITALIC, false));
                 meta.lore(lore);
                 item.setItemMeta(meta);
             }
@@ -109,8 +109,12 @@ public class AdminRewardMenu {
         inv.setItem(49, GuiUtils.button(Material.PAPER, "<aqua>操作說明</aqua>",
                 List.of("<gray>直接將背包物品拖放進上方空格", "<gray>即可加入無損 NBT 獎勵物品！")));
 
+        int cmdsCount = cfg.getStringList(sectionPath + ".commands").size();
+        inv.setItem(52, GuiUtils.button(Material.COMMAND_BLOCK, "<gold>指令獎勵編輯 (" + cmdsCount + ")</gold>",
+                List.of("<gray>點擊管理此獎勵的執行指令")));
+
         if (!"daily".equals(sectionPath)) {
-            inv.setItem(53, GuiUtils.button(Material.TNT, "<red>刪除此里程碑</red>", List.of("<red>Shift + 右鍵確認刪除</red>")));
+            inv.setItem(53, GuiUtils.button(Material.TNT, "<red>刪除此里程碑</red>", List.of("<red>點擊後於聊天室確認刪除</red>")));
         }
         player.openInventory(inv);
     }
@@ -174,13 +178,21 @@ public class AdminRewardMenu {
             coordinator.openSelector(player, "reward:" + path, "packs", 0);
         } else if (rawSlot == 50) {
             coordinator.openSelector(player, "reward:" + path, "gift-boxes", 0);
-        } else if (rawSlot == 53 && !"daily".equals(path) && event.getClick() == ClickType.SHIFT_RIGHT) {
-            cfg.set(path, null);
-            coordinator.getConfigManager().saveRewardsConfig();
-            openList(player, 0);
+        } else if (rawSlot == 52) {
+            coordinator.openCommandList(player, "reward:" + path);
+        } else if (rawSlot == 53 && !"daily".equals(path)) {
+            coordinator.getPromptManager().prompt(player, "請輸入 confirm 確認刪除此里程碑：", input -> {
+                if ("confirm".equalsIgnoreCase(input.trim())) {
+                    cfg.set(path, null);
+                    coordinator.getConfigManager().saveRewardsConfig();
+                    openList(player, 0);
+                } else {
+                    openEdit(player, path);
+                }
+            }, () -> openEdit(player, path));
         } else if (rawSlot >= 0 && rawSlot < 45) {
             List<String> items = new ArrayList<>(cfg.getStringList(path + ".items"));
-            if (rawSlot < items.size() && event.getClick() == ClickType.SHIFT_RIGHT) {
+            if (rawSlot < items.size() && event.isRightClick()) {
                 items.remove(rawSlot);
                 cfg.set(path + ".items", items);
                 coordinator.getConfigManager().saveRewardsConfig();

@@ -77,7 +77,7 @@ public class AdminHolidayMenu {
             if (meta != null) {
                 List<Component> lore = meta.hasLore() && meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
                 lore.add(Component.empty());
-                lore.add(GuiUtils.MM.deserialize("<red>Shift + 右鍵 移除此節日獎勵物品</red>").decoration(TextDecoration.ITALIC, false));
+                lore.add(GuiUtils.MM.deserialize("<red>右鍵 移除此節日獎勵物品</red>").decoration(TextDecoration.ITALIC, false));
                 meta.lore(lore);
                 item.setItemMeta(meta);
             }
@@ -107,7 +107,9 @@ public class AdminHolidayMenu {
                 List.of("<gray>點擊開啟禮包勾選器")));
         inv.setItem(51, GuiUtils.button(Material.CHEST, "<light_purple>綁定禮物盒 (" + h.giftBoxes().size() + ")</light_purple>",
                 List.of("<gray>點擊開啟禮物盒勾選器")));
-        inv.setItem(53, GuiUtils.button(Material.TNT, "<red>刪除此節日</red>", List.of("<red>Shift + 右鍵確認刪除</red>")));
+        inv.setItem(52, GuiUtils.button(Material.COMMAND_BLOCK, "<gold>指令獎勵編輯 (" + h.commands().size() + ")</gold>",
+                List.of("<gray>點擊管理此節日的執行指令")));
+        inv.setItem(53, GuiUtils.button(Material.TNT, "<red>刪除此節日</red>", List.of("<red>點擊後於聊天室確認刪除</red>")));
         player.openInventory(inv);
     }
 
@@ -211,16 +213,19 @@ public class AdminHolidayMenu {
             }
             case 50 -> coordinator.openSelector(player, "holiday:" + holidayId, "packs", 0);
             case 51 -> coordinator.openSelector(player, "holiday:" + holidayId, "gift-boxes", 0);
-            case 53 -> {
-                if (event.getClick() == ClickType.SHIFT_RIGHT) {
+            case 52 -> coordinator.openCommandList(player, "holiday:" + holidayId);
+            case 53 -> coordinator.getPromptManager().prompt(player, "請輸入 confirm 確認刪除此節日活動：", input -> {
+                if ("confirm".equalsIgnoreCase(input.trim())) {
                     coordinator.getHolidayManager().deleteHoliday(holidayId);
                     openList(player, 0);
+                } else {
+                    openEdit(player, holidayId);
                 }
-            }
+            }, () -> openEdit(player, holidayId));
             default -> {
                 if (rawSlot >= 0 && rawSlot < 45) {
                     List<String> items = new ArrayList<>(h.itemsBase64());
-                    if (rawSlot < items.size() && event.getClick() == ClickType.SHIFT_RIGHT) {
+                    if (rawSlot < items.size() && event.isRightClick()) {
                         items.remove(rawSlot);
                         saveItems(h, items);
                         openEdit(player, holidayId);

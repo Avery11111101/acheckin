@@ -102,21 +102,58 @@ public class PlayerListener implements Listener {
         }
 
         String packId = packManager.getGiftBoxPackId(item);
-        if (player.isSneaking()) {
-            packManager.openPreview(player, packId);
-        } else {
-            item.setAmount(item.getAmount() - 1);
-            packManager.openPackDirect(player, packId, true);
-        }
+        String boxUuid = packManager.getGiftBoxUuid(item);
+        packManager.openPreview(player, packId, boxUuid);
     }
 
     @EventHandler
     public void onPreviewInventoryClick(InventoryClickEvent event) {
-        if (!(event.getInventory().getHolder() instanceof PackPreviewHolder)) return;
+        if (!(event.getInventory().getHolder() instanceof PackPreviewHolder holder)) return;
         event.setCancelled(true);
-        if (event.getRawSlot() == event.getInventory().getSize() - 5) {
-            event.getWhoClicked().closeInventory();
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+
+        int rawSlot = event.getRawSlot();
+        if (rawSlot == holder.getCloseSlot()) {
+            player.closeInventory();
+            return;
         }
+
+        if (holder.getOpenSlot() >= 0 && rawSlot == holder.getOpenSlot()) {
+            if (!configManager.isGiftBoxEnabled()) {
+                messageManager.send(player, "giftbox.disabled");
+                player.closeInventory();
+                return;
+            }
+            ItemStack targetBox = findGiftBoxByUuid(player, holder.getBoxUuid());
+            if (targetBox == null) {
+                player.closeInventory();
+                return;
+            }
+            if (packManager.isGiftBoxExpired(targetBox)) {
+                targetBox.setAmount(targetBox.getAmount() - 1);
+                player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 1.0f, 1.0f);
+                messageManager.send(player, "giftbox.expired");
+                player.closeInventory();
+                return;
+            }
+            targetBox.setAmount(targetBox.getAmount() - 1);
+            player.closeInventory();
+            packManager.openPackDirect(player, holder.getPackId(), true);
+        }
+    }
+
+    private ItemStack findGiftBoxByUuid(Player player, String boxUuid) {
+        if (boxUuid == null || boxUuid.isBlank()) return null;
+        ItemStack mainHand = player.getInventory().getItemInMainHand();
+        if (packManager.isGiftBox(mainHand) && boxUuid.equals(packManager.getGiftBoxUuid(mainHand))) {
+            return mainHand;
+        }
+        for (ItemStack item : player.getInventory().getContents()) {
+            if (packManager.isGiftBox(item) && boxUuid.equals(packManager.getGiftBoxUuid(item))) {
+                return item;
+            }
+        }
+        return null;
     }
 
     @EventHandler

@@ -18,6 +18,13 @@ repositories {
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:26.3.build.+")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("io.papermc.paper:paper-api:26.3.build.+")
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 tasks.processResources {
