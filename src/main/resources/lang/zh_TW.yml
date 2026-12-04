@@ -25,7 +25,7 @@ giftbox:
   lore-pack: "<gray>禮包內容：<white>%pack%</white></gray>"
   lore-expire: "<gray>有效期限：<yellow>%expire%</yellow></gray>"
   lore-never-expire: "<gray>有效期限：<green>永久有效</green></gray>"
-  lore-hint-open: "<aqua>右鍵</aqua> <gray>預覽禮包機率與內容</gray>"
+  lore-hint-open: "<aqua>右鍵</aqua> <gray>開啟預覽介面</gray> <dark_gray>|</dark_gray> <aqua>Shift + 右鍵</aqua> <gray>快速開啟禮包</gray>"
   lore-hint-preview: "<aqua>預覽內點擊開啟</aqua> <gray>即可領取禮物盒獎勵</gray>"
   lore-hint-drop: "<aqua>按 Q 丟出</aqua> <gray>轉交給其他玩家拾取</gray>"
   expired: "<red>這個禮物盒已經超過使用期限並作廢了！</red>"

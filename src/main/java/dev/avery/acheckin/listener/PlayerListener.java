@@ -4,6 +4,7 @@ import dev.avery.acheckin.checkin.CheckInManager;
 import dev.avery.acheckin.config.ConfigManager;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.PackManager;
+import dev.avery.acheckin.pack.PackMode;
 import dev.avery.acheckin.pack.PackPreviewHolder;
 import dev.avery.acheckin.pack.RandomPack;
 import dev.avery.acheckin.storage.DatabaseManager;
@@ -111,6 +112,11 @@ public class PlayerListener implements Listener {
 
         String packId = packManager.getGiftBoxPackId(item);
         String boxUuid = packManager.getGiftBoxUuid(item);
+        if (player.isSneaking()) {
+            // Shift + 右鍵：不經預覽介面直接消耗並快速開啟禮包（適用 RANDOM 與 ALL 模式）
+            consumeAndOpenGiftBox(player, item, packId, false);
+            return;
+        }
         packManager.openPreview(player, packId, boxUuid);
     }
 
@@ -149,16 +155,30 @@ public class PlayerListener implements Listener {
                 player.closeInventory();
                 return;
             }
-            RandomPack pack = packManager.getPack(holder.getPackId());
-            if (pack == null || pack.entries().isEmpty() || pack.totalWeight() <= 0) {
-                messageManager.send(player, "pack.not-found", Map.of("%pack%", holder.getPackId()));
-                player.closeInventory();
-                return;
-            }
-            targetBox.setAmount(targetBox.getAmount() - 1);
-            player.closeInventory();
-            packManager.openPackDirect(player, holder.getPackId(), true);
+            consumeAndOpenGiftBox(player, targetBox, holder.getPackId(), true);
         }
+    }
+
+    /**
+     * 驗證禮包有效性後消耗 1 個禮物盒並直接發放獎勵。
+     *
+     * @param closeInventory 執行前是否先關閉玩家目前開啟的預覽介面
+     */
+    private void consumeAndOpenGiftBox(Player player, ItemStack targetBox, String packId, boolean closeInventory) {
+        RandomPack pack = packManager.getPack(packId);
+        if (pack == null || pack.entries().isEmpty()
+                || (pack.mode() == PackMode.RANDOM && pack.totalWeight() <= 0)) {
+            messageManager.send(player, "pack.not-found", Map.of("%pack%", packId));
+            if (closeInventory) {
+                player.closeInventory();
+            }
+            return;
+        }
+        targetBox.setAmount(targetBox.getAmount() - 1);
+        if (closeInventory) {
+            player.closeInventory();
+        }
+        packManager.openPackDirect(player, packId, true);
     }
 
     @EventHandler

@@ -25,7 +25,7 @@ giftbox:
   lore-pack: "<gray>Pack: <white>%pack%</white></gray>"
   lore-expire: "<gray>Expires: <yellow>%expire%</yellow></gray>"
   lore-never-expire: "<gray>Expires: <green>Never</green></gray>"
-  lore-hint-open: "<aqua>Right-click</aqua> <gray>to preview rewards & chances</gray>"
+  lore-hint-open: "<aqua>Right-click</aqua> <gray>to preview</gray> <dark_gray>|</dark_gray> <aqua>Shift + Right-click</aqua> <gray>to quick-open</gray>"
   lore-hint-preview: "<aqua>Click Open in preview</aqua> <gray>to claim your reward</gray>"
   lore-hint-drop: "<aqua>Press Q</aqua> <gray>to drop for another player</gray>"
   expired: "<red>This gift box has expired and vanished!</red>"

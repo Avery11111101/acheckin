@@ -40,14 +40,17 @@ class PreviewAndGuiContractTest {
     }
 
     @Test
-    void languageFilesDoNotRequireShiftRightClickAndHaveOpenButtonKeys() throws IOException {
-        for (String lang : new String[]{"zh_TW.yml", "en_US.yml"}) {
-            String content = Files.readString(Path.of("src/main/resources/lang", lang));
-            assertFalse(content.contains("Shift + 右鍵"), lang + " 不應包含 Shift + 右鍵");
-            assertFalse(content.contains("Shift + Right-click"), lang + " should not mention Shift + Right-click");
-            assertTrue(content.contains("preview-open:"), lang + " 缺少 preview-open");
-            assertTrue(content.contains("preview-open-lore:"), lang + " 缺少 preview-open-lore");
-            assertTrue(content.contains("preview-fixed:"), lang + " 缺少 preview-fixed");
-        }
+    void languageFilesIncludeQuickOpenAndPreviewButtonKeys() throws IOException {
+        String zhContent = Files.readString(Path.of("src/main/resources/lang/zh_TW.yml"));
+        assertTrue(zhContent.contains("Shift + 右鍵"), "zh_TW.yml 應包含 Shift + 右鍵 快速開啟提示");
+        assertTrue(zhContent.contains("preview-open:"), "zh_TW.yml 缺少 preview-open");
+        assertTrue(zhContent.contains("preview-open-lore:"), "zh_TW.yml 缺少 preview-open-lore");
+        assertTrue(zhContent.contains("preview-fixed:"), "zh_TW.yml 缺少 preview-fixed");
+
+        String enContent = Files.readString(Path.of("src/main/resources/lang/en_US.yml"));
+        assertTrue(enContent.contains("Shift + Right-click"), "en_US.yml should mention Shift + Right-click quick-open");
+        assertTrue(enContent.contains("preview-open:"), "en_US.yml missing preview-open");
+        assertTrue(enContent.contains("preview-open-lore:"), "en_US.yml missing preview-open-lore");
+        assertTrue(enContent.contains("preview-fixed:"), "en_US.yml missing preview-fixed");
     }
 }
