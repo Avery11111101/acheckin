@@ -2,6 +2,7 @@ package dev.avery.acheckin.i18n;
 
 import dev.avery.acheckin.config.ConfigManager;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.ComponentLike;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -103,12 +104,32 @@ public class MessageManager {
         return parse(getRaw("prefix") + getRaw(key), placeholders);
     }
 
+    /**
+     * 取得含前綴的訊息 Component，並將指定的 Component 佔位符替換進去（保留外層樣式與翻譯鍵）。
+     */
+    public Component getWithPrefix(String key, Map<String, String> placeholders,
+                                   Map<String, ? extends ComponentLike> componentPlaceholders) {
+        Component result = getWithPrefix(key, placeholders);
+        if (componentPlaceholders != null) {
+            for (Map.Entry<String, ? extends ComponentLike> entry : componentPlaceholders.entrySet()) {
+                ComponentLike replacement = entry.getValue() != null ? entry.getValue() : Component.empty();
+                result = result.replaceText(builder -> builder.matchLiteral(entry.getKey()).replacement(replacement));
+            }
+        }
+        return result;
+    }
+
     public void send(CommandSender sender, String key) {
         send(sender, key, Map.of());
     }
 
     public void send(CommandSender sender, String key, Map<String, String> placeholders) {
         sender.sendMessage(getWithPrefix(key, placeholders));
+    }
+
+    public void send(CommandSender sender, String key, Map<String, String> placeholders,
+                     Map<String, ? extends ComponentLike> componentPlaceholders) {
+        sender.sendMessage(getWithPrefix(key, placeholders, componentPlaceholders));
     }
 
     public void sendNoPrefix(CommandSender sender, String key, Map<String, String> placeholders) {

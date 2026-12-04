@@ -107,7 +107,7 @@ gradle build
 - 🎁 **禮包與禮物盒**：實作加權隨機抽取、無損 NBT 物品序列化、右鍵預覽與介面內直接開啟、有效期限與自訂外觀。
 - 🛒 **禮包商店**：整合 Vault 與 PlayerPoints 經濟軟依賴，支援售價與限購機制。
 - 🛠️ **全功能管理員 GUI**：支援於遊戲內箱子介面直接編輯 `config.yml`、禮包、獎勵與節日設定。
-- 🌐 **雙語系與整合**：內建繁體中文／英文語系（含 Discord Webhook i18n），並提供 GitHub Releases 自動更新與 CI/CD 同步發布。
+- 🌐 **雙語系與整合**：內建繁體中文／英文語系（含 Discord Webhook i18n），遊戲內獎勵物品支援依玩家本地語言自動顯示，並提供 GitHub Releases 自動更新與 CI/CD 同步發布。
 
 ---
 

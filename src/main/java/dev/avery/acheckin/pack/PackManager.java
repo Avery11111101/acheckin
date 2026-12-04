@@ -7,6 +7,7 @@ import dev.avery.acheckin.economy.CurrencyType;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.webhook.DiscordWebhookService;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
@@ -294,15 +295,22 @@ public class PackManager {
             return;
         }
 
+        Component rewardComponent;
         String rewardLabel;
         String fallbackId;
         if (pack.mode() == PackMode.ALL) {
             // 固定全領模式：不隨機，依序發放禮包內所有獎勵項目
+            List<Component> componentLabels = new ArrayList<>();
             List<String> labels = new ArrayList<>();
             for (PackEntry entry : pack.entries()) {
                 grantEntry(player, entry);
+                componentLabels.add(entry.resolveDisplayComponent(miniMessage));
                 labels.add(entry.resolveDisplayLabel(miniMessage));
             }
+            rewardComponent = Component.join(
+                    JoinConfiguration.separator(miniMessage.deserialize("<gray>、</gray>")),
+                    componentLabels
+            );
             rewardLabel = String.join("<gray>、</gray>", labels);
             fallbackId = packId;
         } else {
@@ -318,15 +326,18 @@ public class PackManager {
                 }
             }
             grantEntry(player, chosen);
+            rewardComponent = chosen.resolveDisplayComponent(miniMessage);
             rewardLabel = chosen.resolveDisplayLabel(miniMessage);
             fallbackId = chosen.id();
         }
 
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.2f);
-        messageManager.send(player, "pack.opened", Map.of(
-                "%pack%", pack.displayName(),
-                "%reward%", rewardLabel
-        ));
+        messageManager.send(
+                player,
+                "pack.opened",
+                Map.of("%pack%", pack.displayName()),
+                Map.of("%reward%", rewardComponent)
+        );
 
         String eventKey = isGiftBox ? "gift-box-open" : "pack-open";
         String msgKey = isGiftBox ? "discord.gift-box-open" : "discord.pack-open";

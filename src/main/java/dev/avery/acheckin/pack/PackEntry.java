@@ -61,4 +61,35 @@ public record PackEntry(
         }
         return displayName;
     }
+
+    /**
+     * 取得聊天框顯示用的 Component：無自訂名稱的物品會回傳原版翻譯鍵，由玩家客戶端依本地語言渲染。
+     */
+    public Component resolveDisplayComponent(MiniMessage miniMessage) {
+        Component base = null;
+        if (serializedItem != null && !serializedItem.isBlank()) {
+            ItemStack restored = ItemSerializer.fromBase64(serializedItem);
+            if (restored != null && !restored.getType().isAir()) {
+                base = ItemSerializer.getDisplayComponent(restored);
+            }
+        }
+        if (base == null) {
+            boolean hasCustomName = displayName != null
+                    && !displayName.isBlank()
+                    && (material == null || !displayName.equalsIgnoreCase(material.name()));
+            if (hasCustomName || (commands != null && !commands.isEmpty()) || material == null) {
+                base = miniMessage.deserialize(displayName != null ? displayName : id);
+            } else {
+                base = Component.translatable(material);
+            }
+        }
+        boolean isItemReward = commands == null || commands.isEmpty();
+        if (isItemReward && amount > 1) {
+            return Component.text()
+                    .append(base)
+                    .append(Component.text(" x" + amount))
+                    .build();
+        }
+        return base;
+    }
 }

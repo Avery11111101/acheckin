@@ -60,4 +60,20 @@ public final class ItemSerializer {
         }
         return item.getType().name();
     }
+
+    /**
+     * 取得物品的聊天框顯示 Component：有自訂名稱時保留原樣式，否則回傳 Minecraft 原生翻譯鍵，
+     * 讓玩家客戶端自動依本地語言設定顯示（不在插件內建翻譯字典）。
+     */
+    public static Component getDisplayComponent(ItemStack item) {
+        if (item == null) return Component.text("AIR");
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null && meta.hasDisplayName()) {
+            Component comp = meta.displayName();
+            if (comp != null && !PLAIN.serialize(comp).isBlank()) {
+                return comp;
+            }
+        }
+        return Component.translatable(item);
+    }
 }
