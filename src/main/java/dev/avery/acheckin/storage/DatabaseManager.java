@@ -9,11 +9,13 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -29,6 +31,7 @@ public class DatabaseManager {
     private final ExecutorService dbExecutor;
     private Connection connection;
     private volatile boolean closed = false;
+    private volatile boolean connectionClosed = false;
 
     public DatabaseManager(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -91,8 +94,8 @@ public class DatabaseManager {
     }
 
     private Connection getConnection() throws SQLException {
-        if (closed) {
-            throw new SQLException("DatabaseManager is closed");
+        if (connectionClosed) {
+            throw new SQLException("DatabaseManager connection is closed");
         }
         if (connection == null || connection.isClosed()) {
             connection = DriverManager.getConnection(jdbcUrl);
@@ -108,12 +111,11 @@ public class DatabaseManager {
         if (closed) {
             return CompletableFuture.failedFuture(new IllegalStateException("DatabaseManager is closed"));
         }
-        return CompletableFuture.supplyAsync(() -> {
-            if (closed) {
-                throw new CompletionException(new IllegalStateException("DatabaseManager is closed"));
-            }
-            return task.get();
-        }, dbExecutor);
+        try {
+            return CompletableFuture.supplyAsync(task, dbExecutor);
+        } catch (RejectedExecutionException e) {
+            return CompletableFuture.failedFuture(new IllegalStateException("DatabaseManager is closed", e));
+        }
     }
 
     private CompletableFuture<Void> runDbAsync(Runnable task) {
@@ -142,6 +144,43 @@ public class DatabaseManager {
                 return PlayerCheckInData.empty(uuid, playerName != null ? playerName : uuid.toString());
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to load player check-in data: " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * 依玩家名稱不分大小寫查詢已存在的簽到資料。
+     */
+    public CompletableFuture<Optional<PlayerCheckInData>> loadPlayerByName(String playerName) {
+        if (playerName == null || playerName.isBlank()) {
+            return CompletableFuture.completedFuture(Optional.empty());
+        }
+        return supplyDbAsync(() -> {
+            String sql = """
+                SELECT uuid, player_name, streak, total_days, last_checkin_epoch
+                FROM player_checkin
+                WHERE LOWER(player_name) = LOWER(?)
+                ORDER BY last_checkin_epoch DESC
+                LIMIT 1
+            """;
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, playerName.trim());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        UUID uuid = UUID.fromString(rs.getString("uuid"));
+                        return Optional.of(new PlayerCheckInData(
+                                uuid,
+                                rs.getString("player_name"),
+                                rs.getInt("streak"),
+                                rs.getInt("total_days"),
+                                rs.getLong("last_checkin_epoch")
+                        ));
+                    }
+                }
+                return Optional.empty();
+            } catch (SQLException | IllegalArgumentException e) {
+                plugin.getLogger().severe("Failed to load player check-in data by name (" + playerName + "): " + e.getMessage());
                 throw new CompletionException(e);
             }
         });
@@ -185,6 +224,52 @@ public class DatabaseManager {
         });
     }
 
+    /**
+     * 選配清除指定玩家的節日領取紀錄與／或禮包購買紀錄。
+     */
+    public CompletableFuture<Void> deletePlayerExtraRecords(UUID uuid, boolean clearHolidays, boolean clearPurchases) {
+        if (!clearHolidays && !clearPurchases) {
+            return CompletableFuture.completedFuture(null);
+        }
+        return runDbAsync(() -> {
+            try {
+                Connection conn = getConnection();
+                boolean previousAutoCommit = conn.getAutoCommit();
+                conn.setAutoCommit(false);
+                try {
+                    if (clearHolidays) {
+                        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM holiday_claims WHERE uuid = ?")) {
+                            ps.setString(1, uuid.toString());
+                            ps.executeUpdate();
+                        }
+                    }
+                    if (clearPurchases) {
+                        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM pack_purchases WHERE uuid = ?")) {
+                            ps.setString(1, uuid.toString());
+                            ps.executeUpdate();
+                        }
+                    }
+                    conn.commit();
+                } catch (SQLException e) {
+                    try {
+                        conn.rollback();
+                    } catch (SQLException rollbackEx) {
+                        e.addSuppressed(rollbackEx);
+                    }
+                    throw e;
+                } finally {
+                    try {
+                        conn.setAutoCommit(previousAutoCommit);
+                    } catch (SQLException ignored) {
+                    }
+                }
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to delete extra player records for " + uuid + ": " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
     public CompletableFuture<Boolean> hasClaimedHoliday(UUID uuid, String holidayId, String cycleKey) {
         return supplyDbAsync(() -> {
             String sql = "SELECT 1 FROM holiday_claims WHERE uuid = ? AND holiday_id = ? AND cycle_key = ?";
@@ -223,6 +308,24 @@ public class DatabaseManager {
                 return ps.executeUpdate() > 0;
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to claim holiday: " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * 回滾指定的節日領取紀錄（供玩家離線導致發獎失敗時恢復領取資格）。
+     */
+    public CompletableFuture<Void> rollbackHolidayClaim(UUID uuid, String holidayId, String cycleKey) {
+        return runDbAsync(() -> {
+            String sql = "DELETE FROM holiday_claims WHERE uuid = ? AND holiday_id = ? AND cycle_key = ?";
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, holidayId);
+                ps.setString(3, cycleKey);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to rollback holiday claim: " + e.getMessage());
                 throw new CompletionException(e);
             }
         });
@@ -302,16 +405,46 @@ public class DatabaseManager {
 
     public CompletableFuture<Void> rollbackPackPurchase(UUID uuid, String packId, String todayDate) {
         return runDbAsync(() -> {
-            String sql = """
+            String updateSql = """
                 UPDATE pack_purchases
-                SET count = MAX(0, count - 1)
+                SET count = count - 1
                 WHERE uuid = ? AND pack_id = ? AND purchase_date = ?
             """;
-            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
-                ps.setString(1, uuid.toString());
-                ps.setString(2, packId);
-                ps.setString(3, todayDate);
-                ps.executeUpdate();
+            String deleteSql = """
+                DELETE FROM pack_purchases
+                WHERE uuid = ? AND pack_id = ? AND purchase_date = ? AND count <= 0
+            """;
+            try {
+                Connection conn = getConnection();
+                boolean previousAutoCommit = conn.getAutoCommit();
+                conn.setAutoCommit(false);
+                try {
+                    try (PreparedStatement ps = conn.prepareStatement(updateSql)) {
+                        ps.setString(1, uuid.toString());
+                        ps.setString(2, packId);
+                        ps.setString(3, todayDate);
+                        ps.executeUpdate();
+                    }
+                    try (PreparedStatement ps = conn.prepareStatement(deleteSql)) {
+                        ps.setString(1, uuid.toString());
+                        ps.setString(2, packId);
+                        ps.setString(3, todayDate);
+                        ps.executeUpdate();
+                    }
+                    conn.commit();
+                } catch (SQLException e) {
+                    try {
+                        conn.rollback();
+                    } catch (SQLException rollbackEx) {
+                        e.addSuppressed(rollbackEx);
+                    }
+                    throw e;
+                } finally {
+                    try {
+                        conn.setAutoCommit(previousAutoCommit);
+                    } catch (SQLException ignored) {
+                    }
+                }
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to rollback pack purchase: " + e.getMessage());
                 throw new CompletionException(e);
@@ -361,26 +494,22 @@ public class DatabaseManager {
 
     public void close() {
         closed = true;
+        dbExecutor.shutdown();
         try {
-            dbExecutor.submit(() -> {
-                if (connection != null) {
-                    try {
-                        connection.close();
-                    } catch (SQLException ignored) {
-                    }
-                    connection = null;
-                }
-            }).get(5, TimeUnit.SECONDS);
-        } catch (Exception ignored) {
-        } finally {
-            dbExecutor.shutdown();
-            try {
-                if (!dbExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
-                    dbExecutor.shutdownNow();
-                }
-            } catch (InterruptedException e) {
+            if (!dbExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
                 dbExecutor.shutdownNow();
-                Thread.currentThread().interrupt();
+            }
+        } catch (InterruptedException e) {
+            dbExecutor.shutdownNow();
+            Thread.currentThread().interrupt();
+        } finally {
+            connectionClosed = true;
+            if (connection != null) {
+                try {
+                    connection.close();
+                } catch (SQLException ignored) {
+                }
+                connection = null;
             }
         }
     }

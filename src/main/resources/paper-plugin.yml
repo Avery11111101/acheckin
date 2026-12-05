@@ -17,8 +17,18 @@ dependencies:
       join-classpath: true
 permissions:
   acheckin.use:
-    description: Allows using daily check-in and previewing packs.
+    description: Allows using daily check-in, gift boxes, and calendar.
+    default: true
+  acheckin.shop:
+    description: Allows opening and purchasing from the pack shop.
+    default: true
+  acheckin.preview:
+    description: Allows previewing pack contents.
     default: true
   acheckin.admin:
     description: Allows admin commands, updates, and receiving update notifications.
     default: op
+    children:
+      acheckin.use: true
+      acheckin.shop: true
+      acheckin.preview: true

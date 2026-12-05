@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "dev.avery.acheckin"
-version = "1.1.0"
+version = providers.gradleProperty("version").getOrElse("1.2.0")
 
 java {
     toolchain {
@@ -21,6 +21,8 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("io.papermc.paper:paper-api:26.3.build.273-stable")
+    testImplementation("org.xerial:sqlite-jdbc:3.49.1.0")
+    testImplementation("org.mockito:mockito-core:5.18.0")
 }
 
 tasks.test {

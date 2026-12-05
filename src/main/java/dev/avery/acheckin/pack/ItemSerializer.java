@@ -2,16 +2,19 @@ package dev.avery.acheckin.pack;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Bukkit;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.Base64;
+import java.util.logging.Logger;
 
 /**
  * Paper 原生 ItemStack 無損 NBT / DataComponents Base64 序列化工具。
  */
 public final class ItemSerializer {
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
+    private static final Logger FALLBACK_LOGGER = Logger.getLogger(ItemSerializer.class.getName());
 
     private ItemSerializer() {}
 
@@ -24,15 +27,24 @@ public final class ItemSerializer {
     }
 
     /**
-     * 從 Base64 字串反序列化還原完整 ItemStack；失敗時回傳 null。
+     * 從 Base64 字串反序列化還原完整 ItemStack；失敗時記錄警告並回傳 null。
      */
     public static ItemStack fromBase64(String base64) {
         if (base64 == null || base64.isBlank()) return null;
         try {
             byte[] bytes = Base64.getDecoder().decode(base64);
             return ItemStack.deserializeBytes(bytes);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            logWarning("反序列化 Base64 物品失敗：" + e.getMessage());
             return null;
+        }
+    }
+
+    private static void logWarning(String message) {
+        if (Bukkit.getServer() != null) {
+            Bukkit.getLogger().warning("[ACheckIn] " + message);
+        } else {
+            FALLBACK_LOGGER.warning(message);
         }
     }
 

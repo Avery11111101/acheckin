@@ -12,15 +12,26 @@ import java.util.Map;
  */
 public class PackShopHolder implements InventoryHolder {
     private final int page;
+    private final int totalPages;
     private final Map<Integer, String> slotPackIds = new HashMap<>();
+    private final Map<String, int[]> packStats = new HashMap<>();
     private Inventory inventory;
 
     public PackShopHolder(int page) {
+        this(page, 1);
+    }
+
+    public PackShopHolder(int page, int totalPages) {
         this.page = page;
+        this.totalPages = Math.max(1, totalPages);
     }
 
     public int getPage() {
         return page;
+    }
+
+    public int getTotalPages() {
+        return totalPages;
     }
 
     public void setSlotPackId(int slot, String packId) {
@@ -29,6 +40,16 @@ public class PackShopHolder implements InventoryHolder {
 
     public String getPackIdAt(int slot) {
         return slotPackIds.get(slot);
+    }
+
+    public void setPackStats(String packId, int[] stats) {
+        if (packId != null && stats != null) {
+            packStats.put(packId, stats);
+        }
+    }
+
+    public int[] getPackStats(String packId) {
+        return packStats.getOrDefault(packId, new int[]{0, 0});
     }
 
     public void setInventory(Inventory inventory) {

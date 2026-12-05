@@ -1,5 +1,6 @@
 # 節日特殊簽到設定檔
 # 可透過 /acheckin admin edit 在遊戲內箱子介面直接建立、啟用與放入含 NBT 的節日獎勵物品
+# commands 可用佔位符：%player%、%streak%、%total%
 holidays:
   christmas:
     enabled: false

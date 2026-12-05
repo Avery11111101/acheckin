@@ -9,6 +9,9 @@ public class PackPreviewHolder implements InventoryHolder {
     private final String boxUuid;
     private final int openSlot;
     private final int closeSlot;
+    private boolean fromShop;
+    private int returnShopPage = -1;
+    private int returnSlot = -1;
     private Inventory inventory;
 
     public PackPreviewHolder(String packId) {
@@ -36,6 +39,30 @@ public class PackPreviewHolder implements InventoryHolder {
 
     public int getCloseSlot() {
         return closeSlot;
+    }
+
+    public boolean isFromShop() {
+        return fromShop;
+    }
+
+    public void setFromShop(boolean fromShop) {
+        this.fromShop = fromShop;
+    }
+
+    public int getReturnShopPage() {
+        return returnShopPage;
+    }
+
+    public void setReturnShopPage(int returnShopPage) {
+        this.returnShopPage = returnShopPage;
+    }
+
+    public int getReturnSlot() {
+        return returnSlot;
+    }
+
+    public void setReturnSlot(int returnSlot) {
+        this.returnSlot = returnSlot;
     }
 
     public void setInventory(Inventory inventory) {

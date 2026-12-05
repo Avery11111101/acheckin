@@ -33,6 +33,11 @@ jobs:
             else
               echo "prerelease=false" >> "$GITHUB_OUTPUT"
             fi
+            if [[ "${TAG}" =~ ^[vV]?([0-9]+\.[0-9]+\.[0-9]+([-.+].*)?)$ ]]; then
+              echo "gradle_version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            else
+              echo "gradle_version=" >> "$GITHUB_OUTPUT"
+            fi
           else
             EXISTING_TAGS=$(git tag --points-at HEAD)
             if [[ -n "$EXISTING_TAGS" ]]; then
@@ -46,6 +51,7 @@ jobs:
               echo "tag_name=${AUTO_TAG}" >> "$GITHUB_OUTPUT"
               echo "release_name=${AUTO_TAG}" >> "$GITHUB_OUTPUT"
               echo "prerelease=true" >> "$GITHUB_OUTPUT"
+              echo "gradle_version=" >> "$GITHUB_OUTPUT"
             fi
           fi
 
@@ -59,17 +65,25 @@ jobs:
       - name: Setup Gradle
         if: steps.meta.outputs.should_release == 'true'
         uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: 'current'
 
       - name: Build plugin JAR
         if: steps.meta.outputs.should_release == 'true'
+        env:
+          GRADLE_VERSION_PROP: ${{ steps.meta.outputs.gradle_version }}
         run: |
           if [[ -f ./gradlew ]]; then
             chmod +x ./gradlew
-            ./gradlew build
+            if [[ -n "$GRADLE_VERSION_PROP" ]]; then
+              ./gradlew build "-Pversion=${GRADLE_VERSION_PROP}"
+            else
+              ./gradlew build
+            fi
           else
-            gradle build
+            if [[ -n "$GRADLE_VERSION_PROP" ]]; then
+              gradle build "-Pversion=${GRADLE_VERSION_PROP}"
+            else
+              gradle build
+            fi
           fi
 
       - name: Collect release artifacts
@@ -145,7 +159,6 @@ jobs:
           name: ${{ steps.meta.outputs.release_name }}
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           body_path: release_notes.md
-          generate_release_notes: true
           files: |
             dist/*.jar
             dist/*.sha256

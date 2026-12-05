@@ -1,11 +1,17 @@
 # 每日簽到獎勵設定檔
 # 指令可用佔位符：%player%（玩家名稱）、%streak%（連續簽到天數）、%total%（累積簽到天數）
+# 欄位說明：
+#   commands:   控制台執行指令清單（免加開頭 /）
+#   items:      無損 NBT 物品 Base64 清單（可透過 /acheckin admin edit 箱子介面拖放加入）
+#   packs:      直接開啟的隨機禮包 ID 清單
+#   gift-boxes: 發放的實體禮物盒 ID 清單
 
 # 每次簽到固定發放的基礎獎勵
 daily:
   enabled: true
   commands:
     - "give %player% minecraft:emerald 1"
+  items: []
   packs: []
   gift-boxes: []
 
@@ -14,12 +20,14 @@ streak:
   "3":
     commands:
       - "give %player% minecraft:gold_ingot 5"
+    items: []
     packs:
       - "starter_pack"
     gift-boxes: []
   "7":
     commands:
       - "give %player% minecraft:diamond 3"
+    items: []
     packs: []
     gift-boxes:
       - "weekly_gift_box"
@@ -29,6 +37,7 @@ cumulative:
   "10":
     commands:
       - "give %player% minecraft:netherite_scrap 1"
+    items: []
     packs:
       - "starter_pack"
     gift-boxes:

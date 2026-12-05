@@ -14,23 +14,33 @@ import dev.avery.acheckin.gui.admin.AdminPanelCoordinator;
 import dev.avery.acheckin.gui.shop.PackShopMenu;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.PackManager;
+import dev.avery.acheckin.pack.RandomPack;
 import dev.avery.acheckin.storage.DatabaseManager;
+import dev.avery.acheckin.storage.PlayerCheckInData;
 import dev.avery.acheckin.updater.GitHubUpdater;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.command.brigadier.MessageComponentSerializer;
-import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 public class ACheckInCommand {
+    private static final long MIN_ZERO_GRACE_BUFFER_MILLIS = 300_000L;
+    private static final MiniMessage MINI = MiniMessage.miniMessage();
+
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
     private final MessageManager messageManager;
@@ -42,6 +52,7 @@ public class ACheckInCommand {
     private final EconomyService economyService;
     private final AdminPanelCoordinator adminPanel;
     private final PackShopMenu packShopMenu;
+    private volatile Consumer<Player> calendarOpener;
 
     public ACheckInCommand(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                            DatabaseManager databaseManager, CheckInManager checkInManager,
@@ -61,9 +72,16 @@ public class ACheckInCommand {
         this.packShopMenu = packShopMenu;
     }
 
+    /**
+     * 預留簽到日曆介面開啟入口，供 GUI 模組掛載。
+     */
+    public void setCalendarOpener(Consumer<Player> calendarOpener) {
+        this.calendarOpener = calendarOpener;
+    }
+
     public LiteralArgumentBuilder<CommandSourceStack> build() {
         return Commands.literal("acheckin")
-                .requires(src -> src.getSender().hasPermission("acheckin.use"))
+                .requires(src -> src.getSender().hasPermission("acheckin.use") || src.getSender().hasPermission("acheckin.admin"))
                 .executes(ctx -> {
                     if (ctx.getSource().getSender() instanceof Player player) {
                         checkInManager.attemptCheckIn(player);
@@ -73,36 +91,51 @@ public class ACheckInCommand {
                     return Command.SINGLE_SUCCESS;
                 })
                 .then(Commands.literal("status").executes(ctx -> {
-                    if (ctx.getSource().getSender() instanceof Player player) {
-                        databaseManager.loadPlayer(player.getUniqueId(), player.getName()).thenAccept(data ->
-                                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
-                                    boolean avail = checkInManager.canCheckIn(data, System.currentTimeMillis());
-                                    messageManager.send(player, "checkin.status", Map.of(
-                                            "%streak%", String.valueOf(data.streak()),
-                                            "%total%", String.valueOf(data.totalDays()),
-                                            "%available%", String.valueOf(avail)
-                                    ));
-                                })
-                        );
+                    if (!(ctx.getSource().getSender() instanceof Player player)) {
+                        messageManager.send(ctx.getSource().getSender(), "admin.console-player-only");
+                        return Command.SINGLE_SUCCESS;
                     }
+                    sendStatus(player);
                     return Command.SINGLE_SUCCESS;
                 }))
-                .then(Commands.literal("shop").executes(ctx -> {
-                    if (ctx.getSource().getSender() instanceof Player player) {
-                        packShopMenu.open(player, 0);
-                    }
+                .then(Commands.literal("calendar").executes(ctx -> {
+                    handleCalendarCommand(ctx.getSource().getSender());
                     return Command.SINGLE_SUCCESS;
                 }))
+                .then(Commands.literal("menu").executes(ctx -> {
+                    handleCalendarCommand(ctx.getSource().getSender());
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("shop")
+                        .requires(src -> src.getSender().hasPermission("acheckin.shop") || src.getSender().hasPermission("acheckin.admin"))
+                        .executes(ctx -> {
+                            CommandSender sender = ctx.getSource().getSender();
+                            if (!sender.hasPermission("acheckin.shop") && !sender.hasPermission("acheckin.admin")) {
+                                messageManager.send(sender, "admin.no-permission");
+                                return Command.SINGLE_SUCCESS;
+                            }
+                            if (sender instanceof Player player) {
+                                packShopMenu.open(player, 0);
+                            } else {
+                                messageManager.send(sender, "admin.console-player-only");
+                            }
+                            return Command.SINGLE_SUCCESS;
+                        }))
                 .then(Commands.literal("preview")
+                        .requires(src -> src.getSender().hasPermission("acheckin.preview") || src.getSender().hasPermission("acheckin.admin"))
                         .then(Commands.argument("pack", StringArgumentType.word())
-                                .suggests((ctx, builder) -> {
-                                    packManager.getPackIds().forEach(builder::suggest);
-                                    return builder.buildFuture();
-                                })
+                                .suggests((ctx, builder) -> suggestPackIds(builder))
                                 .executes(ctx -> {
-                                    if (ctx.getSource().getSender() instanceof Player player) {
+                                    CommandSender sender = ctx.getSource().getSender();
+                                    if (!sender.hasPermission("acheckin.preview") && !sender.hasPermission("acheckin.admin")) {
+                                        messageManager.send(sender, "admin.no-permission");
+                                        return Command.SINGLE_SUCCESS;
+                                    }
+                                    if (sender instanceof Player player) {
                                         String packId = StringArgumentType.getString(ctx, "pack");
                                         packManager.openPreview(player, packId);
+                                    } else {
+                                        messageManager.send(sender, "admin.console-player-only");
                                     }
                                     return Command.SINGLE_SUCCESS;
                                 })))
@@ -112,15 +145,34 @@ public class ACheckInCommand {
                             runUpdate(ctx.getSource().getSender(), null);
                             return Command.SINGLE_SUCCESS;
                         })
+                        .then(Commands.literal("check")
+                                .executes(ctx -> {
+                                    runUpdateCheck(ctx.getSource().getSender(), "latest");
+                                    return Command.SINGLE_SUCCESS;
+                                })
+                                .then(Commands.argument("channel", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> suggestReleaseChannels(builder))
+                                        .executes(ctx -> {
+                                            runUpdateCheck(ctx.getSource().getSender(), StringArgumentType.getString(ctx, "channel"));
+                                            return Command.SINGLE_SUCCESS;
+                                        })))
                         .then(Commands.argument("tag", StringArgumentType.word())
                                 .suggests((ctx, builder) -> suggestUpdateTargets(builder))
                                 .executes(ctx -> {
                                     String tag = StringArgumentType.getString(ctx, "tag");
-                                    runUpdate(ctx.getSource().getSender(), tag);
+                                    if ("check".equalsIgnoreCase(tag)) {
+                                        runUpdateCheck(ctx.getSource().getSender(), "latest");
+                                    } else {
+                                        runUpdate(ctx.getSource().getSender(), tag);
+                                    }
                                     return Command.SINGLE_SUCCESS;
                                 })))
                 .then(Commands.literal("admin")
                         .requires(src -> src.getSender().hasPermission("acheckin.admin"))
+                        .executes(ctx -> {
+                            messageManager.send(ctx.getSource().getSender(), "admin.usage");
+                            return Command.SINGLE_SUCCESS;
+                        })
                         .then(Commands.literal("reload").executes(ctx -> {
                             configManager.reloadAll();
                             messageManager.reload();
@@ -133,12 +185,16 @@ public class ACheckInCommand {
                         .then(Commands.literal("edit").executes(ctx -> {
                             if (ctx.getSource().getSender() instanceof Player player) {
                                 adminPanel.openMain(player);
+                            } else {
+                                messageManager.send(ctx.getSource().getSender(), "admin.console-player-only");
                             }
                             return Command.SINGLE_SUCCESS;
                         }))
                         .then(Commands.literal("gui").executes(ctx -> {
                             if (ctx.getSource().getSender() instanceof Player player) {
                                 adminPanel.openMain(player);
+                            } else {
+                                messageManager.send(ctx.getSource().getSender(), "admin.console-player-only");
                             }
                             return Command.SINGLE_SUCCESS;
                         }))
@@ -146,59 +202,28 @@ public class ACheckInCommand {
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
                                         .executes(ctx -> {
-                                            CommandSender sender = ctx.getSource().getSender();
-                                            String targetName = StringArgumentType.getString(ctx, "player");
-                                            Player target = Bukkit.getPlayerExact(targetName);
-                                            if (target == null) {
-                                                messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName));
-                                                return Command.SINGLE_SUCCESS;
-                                            }
-                                            checkInManager.makeupCheckIn(target, sender.getName(), () -> {}, (streak, total) ->
-                                                    messageManager.send(sender, "admin.makeup-success", Map.of(
-                                                            "%player%", target.getName(),
-                                                            "%streak%", String.valueOf(streak),
-                                                            "%total%", String.valueOf(total)
-                                                    )));
+                                            handleAdminMakeup(ctx.getSource().getSender(), StringArgumentType.getString(ctx, "player"));
                                             return Command.SINGLE_SUCCESS;
                                         })))
                         .then(Commands.literal("reset")
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
                                         .executes(ctx -> {
-                                            CommandSender sender = ctx.getSource().getSender();
-                                            String targetName = StringArgumentType.getString(ctx, "player");
-                                            Player target = Bukkit.getPlayerExact(targetName);
-                                            if (target == null) {
-                                                messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName));
-                                                return Command.SINGLE_SUCCESS;
-                                            }
-                                            checkInManager.resetPlayer(target.getUniqueId(), target.getName(), sender.getName(), () ->
-                                                    messageManager.send(sender, "admin.reset-success", Map.of("%player%", target.getName())));
+                                            handleAdminReset(ctx.getSource().getSender(), StringArgumentType.getString(ctx, "player"));
                                             return Command.SINGLE_SUCCESS;
                                         })))
                         .then(Commands.literal("resetcooldown")
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
                                         .executes(ctx -> {
-                                            CommandSender sender = ctx.getSource().getSender();
-                                            String targetName = StringArgumentType.getString(ctx, "player");
-                                            Player target = Bukkit.getPlayerExact(targetName);
-                                            if (target == null) {
-                                                messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName));
-                                                return Command.SINGLE_SUCCESS;
-                                            }
-                                            checkInManager.resetCooldown(target, sender.getName(), () ->
-                                                    messageManager.send(sender, "admin.reset-cooldown-success", Map.of("%player%", target.getName())));
+                                            handleAdminResetCooldown(ctx.getSource().getSender(), StringArgumentType.getString(ctx, "player"));
                                             return Command.SINGLE_SUCCESS;
                                         })))
                         .then(Commands.literal("givebox")
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
                                         .then(Commands.argument("pack", StringArgumentType.word())
-                                                .suggests((ctx, builder) -> {
-                                                    packManager.getPackIds().forEach(builder::suggest);
-                                                    return builder.buildFuture();
-                                                })
+                                                .suggests((ctx, builder) -> suggestPackIds(builder))
                                                 .executes(ctx -> {
                                                     giveBox(ctx.getSource().getSender(),
                                                             StringArgumentType.getString(ctx, "player"),
@@ -216,6 +241,212 @@ public class ACheckInCommand {
                                                         }))))));
     }
 
+    private void handleCalendarCommand(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            messageManager.send(sender, "admin.console-player-only");
+            return;
+        }
+        Consumer<Player> opener = this.calendarOpener;
+        if (opener != null) {
+            opener.accept(player);
+            return;
+        }
+        messageManager.send(player, "calendar.unavailable");
+        sendStatus(player);
+    }
+
+    private void sendStatus(Player player) {
+        databaseManager.loadPlayer(player.getUniqueId(), player.getName()).whenComplete((data, ex) -> {
+            if (!plugin.isEnabled()) return;
+            if (ex != null || data == null) {
+                plugin.getLogger().warning("Failed to load check-in status for " + player.getName() + ": "
+                        + (ex != null ? ex.getMessage() : "null"));
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    if (player.isOnline()) {
+                        messageManager.send(player, "shop.db-error");
+                    }
+                });
+                return;
+            }
+            Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                if (!player.isOnline()) return;
+                long now = System.currentTimeMillis();
+                boolean avail = checkInManager.canCheckIn(data, now);
+                String statusText = avail
+                        ? messageManager.getRaw("checkin.status-available")
+                        : messageManager.getRaw("checkin.status-cooldown")
+                                .replace("%remaining%", checkInManager.getRemainingFormatted(data, now));
+                messageManager.send(player, "checkin.status", Map.of(
+                        "%streak%", String.valueOf(data.streak()),
+                        "%total%", String.valueOf(data.totalDays()),
+                        "%available%", statusText
+                ));
+            });
+        });
+    }
+
+    private void handleAdminMakeup(CommandSender sender, String targetName) {
+        Player target = Bukkit.getPlayerExact(targetName);
+        if (target != null) {
+            checkInManager.makeupCheckIn(target, sender.getName(), () -> {}, (streak, total) ->
+                    messageManager.send(sender, "admin.makeup-success", Map.of(
+                            "%player%", target.getName(),
+                            "%streak%", String.valueOf(streak),
+                            "%total%", String.valueOf(total)
+                    )));
+            return;
+        }
+        databaseManager.loadPlayerByName(targetName).whenComplete((opt, ex) -> {
+            if (!plugin.isEnabled()) return;
+            if (ex != null) {
+                plugin.getLogger().warning("Failed to lookup offline player for makeup (" + targetName + "): " + ex.getMessage());
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> messageManager.send(sender, "shop.db-error"));
+                return;
+            }
+            if (opt.isEmpty()) {
+                Bukkit.getGlobalRegionScheduler().run(plugin, t ->
+                        messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName)));
+                return;
+            }
+            PlayerCheckInData data = opt.get();
+            long now = System.currentTimeMillis();
+            PlayerCheckInData updated = computeOfflineMakeupData(data, now);
+            databaseManager.savePlayer(updated).whenComplete((ignored, saveEx) -> {
+                if (!plugin.isEnabled()) return;
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    if (saveEx != null) {
+                        plugin.getLogger().severe("Failed to save offline makeup for " + data.playerName() + ": " + saveEx.getMessage());
+                        messageManager.send(sender, "shop.db-error");
+                        return;
+                    }
+                    messageManager.send(sender, "admin.makeup-success", Map.of(
+                            "%player%", data.playerName(),
+                            "%streak%", String.valueOf(updated.streak()),
+                            "%total%", String.valueOf(updated.totalDays())
+                    ));
+                });
+            });
+        });
+    }
+
+    private void handleAdminReset(CommandSender sender, String targetName) {
+        Player target = Bukkit.getPlayerExact(targetName);
+        if (target != null) {
+            checkInManager.resetPlayer(target.getUniqueId(), target.getName(), sender.getName(), () ->
+                    messageManager.send(sender, "admin.reset-success", Map.of("%player%", target.getName())));
+            return;
+        }
+        databaseManager.loadPlayerByName(targetName).whenComplete((opt, ex) -> {
+            if (!plugin.isEnabled()) return;
+            if (ex != null) {
+                plugin.getLogger().warning("Failed to lookup offline player for reset (" + targetName + "): " + ex.getMessage());
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> messageManager.send(sender, "shop.db-error"));
+                return;
+            }
+            if (opt.isEmpty()) {
+                Bukkit.getGlobalRegionScheduler().run(plugin, t ->
+                        messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName)));
+                return;
+            }
+            PlayerCheckInData data = opt.get();
+            checkInManager.resetPlayer(data.uuid(), data.playerName(), sender.getName(), () ->
+                    messageManager.send(sender, "admin.reset-success", Map.of("%player%", data.playerName())));
+        });
+    }
+
+    private void handleAdminResetCooldown(CommandSender sender, String targetName) {
+        Player target = Bukkit.getPlayerExact(targetName);
+        if (target != null) {
+            checkInManager.resetCooldown(target, sender.getName(), () ->
+                    messageManager.send(sender, "admin.reset-cooldown-success", Map.of("%player%", target.getName())));
+            return;
+        }
+        databaseManager.loadPlayerByName(targetName).whenComplete((opt, ex) -> {
+            if (!plugin.isEnabled()) return;
+            if (ex != null) {
+                plugin.getLogger().warning("Failed to lookup offline player for resetcooldown (" + targetName + "): " + ex.getMessage());
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> messageManager.send(sender, "shop.db-error"));
+                return;
+            }
+            if (opt.isEmpty()) {
+                Bukkit.getGlobalRegionScheduler().run(plugin, t ->
+                        messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName)));
+                return;
+            }
+            PlayerCheckInData data = opt.get();
+            long now = System.currentTimeMillis();
+            long adjustedEpoch = computeOfflineResetCooldownEpoch(data, now);
+            PlayerCheckInData updated = new PlayerCheckInData(
+                    data.uuid(), data.playerName(), data.streak(), data.totalDays(), adjustedEpoch
+            );
+            databaseManager.savePlayer(updated).whenComplete((ignored, saveEx) -> {
+                if (!plugin.isEnabled()) return;
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    if (saveEx != null) {
+                        plugin.getLogger().severe("Failed to save offline resetcooldown for " + data.playerName() + ": " + saveEx.getMessage());
+                        messageManager.send(sender, "shop.db-error");
+                        return;
+                    }
+                    messageManager.send(sender, "admin.reset-cooldown-success", Map.of("%player%", data.playerName()));
+                });
+            });
+        });
+    }
+
+    private PlayerCheckInData computeOfflineMakeupData(PlayerCheckInData data, long nowMillis) {
+        int nextTotal = data.totalDays() + 1;
+        if (!checkInManager.canCheckIn(data, nowMillis)) {
+            int nextStreak = Math.max(1, data.streak() + 1);
+            long preservedEpoch = data.lastCheckInEpoch() > 0 ? data.lastCheckInEpoch() : nowMillis;
+            return new PlayerCheckInData(data.uuid(), data.playerName(), nextStreak, nextTotal, preservedEpoch);
+        }
+        int nextStreak;
+        long nextEpoch;
+        if ("COOLDOWN_24H".equals(configManager.getCheckInMode())) {
+            long cooldownMillis = configManager.getCooldownHours() * 3600_000L;
+            long graceMillis = configManager.getGraceHours() > 0
+                    ? configManager.getGraceHours() * 3600_000L
+                    : MIN_ZERO_GRACE_BUFFER_MILLIS;
+            long maxWindow = cooldownMillis + graceMillis;
+            boolean bridgeable = data.lastCheckInEpoch() > 0 && (nowMillis - data.lastCheckInEpoch()) <= (maxWindow + cooldownMillis);
+            nextStreak = bridgeable ? Math.max(1, data.streak() + 1) : 1;
+            nextEpoch = Math.max(1L, nowMillis - cooldownMillis - 1000L);
+        } else {
+            long currentCycleStart = getCurrentUtcCycleStartMillis(nowMillis);
+            long prevCycleStart = currentCycleStart - 86_400_000L;
+            long twoDaysAgoStart = prevCycleStart - 86_400_000L;
+            boolean bridgeable = data.lastCheckInEpoch() > 0 && data.lastCheckInEpoch() >= twoDaysAgoStart;
+            nextStreak = bridgeable ? Math.max(1, data.streak() + 1) : 1;
+            nextEpoch = Math.max(data.lastCheckInEpoch(), prevCycleStart + 1000L);
+        }
+        return new PlayerCheckInData(data.uuid(), data.playerName(), nextStreak, nextTotal, nextEpoch);
+    }
+
+    private long computeOfflineResetCooldownEpoch(PlayerCheckInData data, long nowMillis) {
+        if (data.lastCheckInEpoch() <= 0 && data.streak() <= 0) {
+            return 0L;
+        }
+        if (checkInManager.canCheckIn(data, nowMillis)) {
+            return data.lastCheckInEpoch();
+        }
+        if ("COOLDOWN_24H".equals(configManager.getCheckInMode())) {
+            long cooldownMillis = configManager.getCooldownHours() * 3600_000L;
+            return Math.max(1L, nowMillis - cooldownMillis - 1000L);
+        }
+        long currentCycleStart = getCurrentUtcCycleStartMillis(nowMillis);
+        return Math.max(1L, currentCycleStart - 1000L);
+    }
+
+    private long getCurrentUtcCycleStartMillis(long nowMillis) {
+        LocalTime resetTime = configManager.getUtcResetTime();
+        ZonedDateTime nowUtc = Instant.ofEpochMilli(nowMillis).atZone(ZoneOffset.UTC);
+        ZonedDateTime todayReset = nowUtc.toLocalDate().atTime(resetTime).atZone(ZoneOffset.UTC);
+        if (nowUtc.isBefore(todayReset)) {
+            todayReset = todayReset.minusDays(1);
+        }
+        return todayReset.toInstant().toEpochMilli();
+    }
+
     private void giveBox(CommandSender sender, String targetName, String packId, int amount) {
         if (!configManager.isGiftBoxEnabled()) {
             messageManager.send(sender, "giftbox.disabled");
@@ -226,7 +457,8 @@ public class ACheckInCommand {
             messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName));
             return;
         }
-        if (packManager.getPack(packId) == null) {
+        RandomPack pack = packManager.getPack(packId);
+        if (pack == null) {
             messageManager.send(sender, "pack.not-found", Map.of("%pack%", packId));
             return;
         }
@@ -236,20 +468,48 @@ public class ACheckInCommand {
                 packManager.giveItemSafe(target, box);
             }
         }
-        messageManager.send(sender, "giftbox.given", Map.of(
-                "%amount%", String.valueOf(amount),
-                "%pack%", packId,
-                "%player%", target.getName()
-        ));
+        messageManager.send(
+                sender,
+                "giftbox.given",
+                Map.of(
+                        "%amount%", String.valueOf(amount),
+                        "%player%", target.getName()
+                ),
+                Map.of("%pack%", MINI.deserialize(pack.displayName()))
+        );
+    }
+
+    private CompletableFuture<Suggestions> suggestPackIds(SuggestionsBuilder builder) {
+        String remaining = builder.getRemainingLowerCase();
+        for (String packId : packManager.getPackIds()) {
+            if (packId.toLowerCase(Locale.ROOT).startsWith(remaining)) {
+                builder.suggest(packId);
+            }
+        }
+        return builder.buildFuture();
+    }
+
+    private CompletableFuture<Suggestions> suggestReleaseChannels(SuggestionsBuilder builder) {
+        String remaining = builder.getRemainingLowerCase();
+        if ("latest".startsWith(remaining)) {
+            builder.suggest("latest", MessageComponentSerializer.message().serialize(messageManager.get("updater.suggest-latest")));
+        }
+        if ("prerelease".startsWith(remaining)) {
+            builder.suggest("prerelease", MessageComponentSerializer.message().serialize(messageManager.get("updater.suggest-prerelease")));
+        }
+        return builder.buildFuture();
     }
 
     private CompletableFuture<Suggestions> suggestUpdateTargets(SuggestionsBuilder builder) {
         String remaining = builder.getRemainingLowerCase();
+        if ("check".startsWith(remaining)) {
+            builder.suggest("check", MessageComponentSerializer.message().serialize(messageManager.get("updater.suggest-check")));
+        }
         if ("latest".startsWith(remaining)) {
-            builder.suggest("latest", MessageComponentSerializer.message().serialize(Component.text("正式版最新 (Latest Stable)")));
+            builder.suggest("latest", MessageComponentSerializer.message().serialize(messageManager.get("updater.suggest-latest")));
         }
         if ("prerelease".startsWith(remaining)) {
-            builder.suggest("prerelease", MessageComponentSerializer.message().serialize(Component.text("測試版最新 (Latest Pre-release)")));
+            builder.suggest("prerelease", MessageComponentSerializer.message().serialize(messageManager.get("updater.suggest-prerelease")));
         }
         return builder.buildFuture();
     }
@@ -264,19 +524,63 @@ public class ACheckInCommand {
         return builder.buildFuture();
     }
 
+    private void runUpdateCheck(CommandSender sender, String channel) {
+        if (!configManager.getConfig().getBoolean("updater.enabled", true)) {
+            messageManager.send(sender, "updater.disabled");
+            return;
+        }
+        messageManager.send(sender, "updater.checking");
+        String normalized = channel == null ? "" : channel.trim().toLowerCase(Locale.ROOT);
+        boolean isPrerelease = "prerelease".equals(normalized) || "beta".equals(normalized) || "dev".equals(normalized);
+        updater.fetchRelease(channel, true).whenComplete((info, ex) -> {
+            if (!plugin.isEnabled()) return;
+            Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                if (ex != null || info == null) {
+                    Throwable cause = ex != null && ex.getCause() != null ? ex.getCause() : ex;
+                    String errMsg = cause != null && cause.getMessage() != null ? cause.getMessage() : "unknown";
+                    messageManager.send(sender, "updater.check-failed", Map.of("%error%", errMsg));
+                    return;
+                }
+                String key = isPrerelease ? "updater.latest-prerelease" : "updater.latest-stable";
+                messageManager.send(sender, key, Map.of(
+                        "%latest%", info.tag(),
+                        "%current%", updater.getCurrentVersion()
+                ));
+                if (updater.isNewer(info.tag())) {
+                    messageManager.sendNoPrefix(sender, "updater.available-notify", Map.of(
+                            "%latest%", info.tag(),
+                            "%current%", updater.getCurrentVersion()
+                    ));
+                } else {
+                    messageManager.send(sender, "updater.up-to-date", Map.of(
+                            "%version%", updater.getCurrentVersion()
+                    ));
+                }
+            });
+        });
+    }
+
     private void runUpdate(CommandSender sender, String tag) {
+        if (!configManager.getConfig().getBoolean("updater.enabled", true)) {
+            messageManager.send(sender, "updater.disabled");
+            return;
+        }
         String displayTag = (tag == null || tag.isBlank()) ? "latest" : tag;
         messageManager.send(sender, "updater.downloading", Map.of("%tag%", displayTag));
-        updater.downloadAndInstall(tag).thenAccept(res ->
-                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
-                    if (!res.success()) {
-                        messageManager.send(sender, "updater.failed", Map.of("%error%", res.error() != null ? res.error() : "unknown"));
-                    } else if (res.directReplaced()) {
-                        messageManager.send(sender, "updater.updated-direct", Map.of("%tag%", res.tag()));
-                    } else {
-                        messageManager.send(sender, "updater.updated-folder", Map.of("%tag%", res.tag()));
-                    }
-                })
-        );
+        updater.downloadAndInstall(tag).thenAccept(res -> {
+            if (!plugin.isEnabled()) return;
+            Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                if (!res.success()) {
+                    String errText = res.errorKey() != null
+                            ? messageManager.getPlain(res.errorKey(), res.errorPlaceholders())
+                            : (res.error() != null ? res.error() : "unknown");
+                    messageManager.send(sender, "updater.failed", Map.of("%error%", errText));
+                } else if (res.directReplaced()) {
+                    messageManager.send(sender, "updater.updated-direct", Map.of("%tag%", res.tag()));
+                } else {
+                    messageManager.send(sender, "updater.updated-folder", Map.of("%tag%", res.tag()));
+                }
+            });
+        });
     }
 }

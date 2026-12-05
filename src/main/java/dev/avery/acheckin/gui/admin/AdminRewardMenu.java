@@ -1,9 +1,9 @@
 package dev.avery.acheckin.gui.admin;
 
 import dev.avery.acheckin.gui.GuiUtils;
+import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.ItemSerializer;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
@@ -18,11 +18,13 @@ import org.bukkit.inventory.meta.ItemMeta;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 每日簽到、連續里程碑、累積里程碑獎勵編輯面板。
  */
 public class AdminRewardMenu {
+    private static final int PAGE_SIZE = 45;
     private final AdminPanelCoordinator coordinator;
 
     public AdminRewardMenu(AdminPanelCoordinator coordinator) {
@@ -30,59 +32,80 @@ public class AdminRewardMenu {
     }
 
     public void openList(Player player, int page) {
-        AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.REWARD_LIST, "", "", page, AdminGuiHolder.ContentEditMode.WEIGHT);
-        Inventory inv = Bukkit.createInventory(holder, 54, GuiUtils.MM.deserialize("<aqua><bold>每日與里程碑獎勵管理</bold></aqua>"));
+        MessageManager mm = coordinator.getMessageManager();
+        List<String> sectionPaths = collectRewardSections();
+        int totalPages = Math.max(1, (int) Math.ceil(sectionPaths.size() / (double) PAGE_SIZE));
+        int safePage = Math.max(0, Math.min(page, totalPages - 1));
+
+        AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.REWARD_LIST, "", "", safePage,
+                AdminGuiHolder.ContentEditMode.WEIGHT, safePage, "");
+        Inventory inv = Bukkit.createInventory(holder, 54, mm.get("admin-gui.reward-list-title"));
         holder.setInventory(inv);
 
-        List<String> sectionPaths = collectRewardSections();
-        int pageSize = 45;
-        int start = page * pageSize;
+        int start = safePage * PAGE_SIZE;
         var cfg = coordinator.getConfigManager().getRewardsConfig();
 
-        for (int i = 0; i < pageSize && start + i < sectionPaths.size(); i++) {
+        for (int i = 0; i < PAGE_SIZE && start + i < sectionPaths.size(); i++) {
             String path = sectionPaths.get(start + i);
             Material icon = path.equals("daily") ? Material.SUNFLOWER
                     : (path.startsWith("streak.") ? Material.BLAZE_POWDER : Material.NETHER_STAR);
-            String title = formatSectionTitle(path);
-            int itemsCount = cfg.getStringList(path + ".items").size();
-            int packsCount = cfg.getStringList(path + ".packs").size();
-            int boxesCount = cfg.getStringList(path + ".gift-boxes").size();
-            int cmdsCount = cfg.getStringList(path + ".commands").size();
-
-            inv.setItem(i, GuiUtils.button(icon, title, List.of(
-                    "<gray>NBT 物品獎勵：<white>" + itemsCount + "</white> 項",
-                    "<gray>直接抽取禮包：<white>" + packsCount + "</white> 個",
-                    "<gray>實體禮物盒：<white>" + boxesCount + "</white> 個",
-                    "<gray>自訂指令：<white>" + cmdsCount + "</white> 條",
-                    "",
-                    "<green>點擊編輯此獎勵項目</green>"
-            )));
+            Component title = formatSectionTitle(mm, path);
+            List<Component> lore = GuiUtils.parseLoreList(mm, "admin-gui.reward-list-item-lore", Map.of(
+                    "%items%", String.valueOf(cfg.getStringList(path + ".items").size()),
+                    "%packs%", String.valueOf(cfg.getStringList(path + ".packs").size()),
+                    "%boxes%", String.valueOf(cfg.getStringList(path + ".gift-boxes").size()),
+                    "%commands%", String.valueOf(cfg.getStringList(path + ".commands").size())
+            ), Map.of());
+            inv.setItem(i, GuiUtils.button(icon, title, lore));
         }
 
         GuiUtils.fillRow(inv, 45, Material.GRAY_STAINED_GLASS_PANE);
-        if (page > 0) inv.setItem(45, GuiUtils.button(Material.ARROW, "<yellow>上一頁</yellow>", List.of()));
-        inv.setItem(47, GuiUtils.button(Material.BLAZE_POWDER, "<gold><bold>+ 新增連續里程碑</bold></gold>", List.of("<gray>輸入連續簽到天數")));
-        inv.setItem(49, GuiUtils.button(Material.OAK_DOOR, "<yellow>返回主面板</yellow>", List.of()));
-        inv.setItem(51, GuiUtils.button(Material.NETHER_STAR, "<aqua><bold>+ 新增累積里程碑</bold></aqua>", List.of("<gray>輸入累積簽到天數")));
-        if (start + pageSize < sectionPaths.size()) inv.setItem(53, GuiUtils.button(Material.ARROW, "<yellow>下一頁</yellow>", List.of()));
+        if (safePage > 0) {
+            inv.setItem(45, GuiUtils.button(Material.ARROW, mm.get("admin-gui.prev-page"), List.of()));
+        }
+        inv.setItem(46, GuiUtils.langButton(mm, Material.PAPER,
+                "admin-gui.page-info", Map.of("%page%", String.valueOf(safePage + 1), "%total%", String.valueOf(totalPages)),
+                "admin-gui.page-info-lore", Map.of("%count%", String.valueOf(sectionPaths.size()))));
+        inv.setItem(47, GuiUtils.langButton(mm, Material.BLAZE_POWDER,
+                "admin-gui.reward-add-streak-name", Map.of(),
+                "admin-gui.reward-add-streak-lore", Map.of()));
+        inv.setItem(49, GuiUtils.button(Material.OAK_DOOR, mm.get("admin-gui.back-main"), List.of()));
+        inv.setItem(51, GuiUtils.langButton(mm, Material.NETHER_STAR,
+                "admin-gui.reward-add-cumulative-name", Map.of(),
+                "admin-gui.reward-add-cumulative-lore", Map.of()));
+        if (start + PAGE_SIZE < sectionPaths.size()) {
+            inv.setItem(53, GuiUtils.button(Material.ARROW, mm.get("admin-gui.next-page"), List.of()));
+        }
         player.openInventory(inv);
     }
 
     public void openEdit(Player player, String sectionPath) {
-        AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.REWARD_EDIT, sectionPath, "", 0, AdminGuiHolder.ContentEditMode.WEIGHT);
-        Inventory inv = Bukkit.createInventory(holder, 54, GuiUtils.MM.deserialize("<aqua><bold>編輯獎勵：" + sectionPath + "</bold></aqua>"));
+        openEdit(player, sectionPath, 0);
+    }
+
+    public void openEdit(Player player, String sectionPath, int returnListPage) {
+        MessageManager mm = coordinator.getMessageManager();
+        AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.REWARD_EDIT, sectionPath, "", 0,
+                AdminGuiHolder.ContentEditMode.WEIGHT, returnListPage, "");
+        Inventory inv = Bukkit.createInventory(holder, 54,
+                mm.get("admin-gui.reward-edit-title", Map.of("%section%", sectionPath)));
         holder.setInventory(inv);
 
         var cfg = coordinator.getConfigManager().getRewardsConfig();
         List<String> itemsBase64 = cfg.getStringList(sectionPath + ".items");
-        for (int i = 0; i < 45 && i < itemsBase64.size(); i++) {
+        for (int i = 0; i < PAGE_SIZE && i < itemsBase64.size(); i++) {
             ItemStack item = ItemSerializer.fromBase64(itemsBase64.get(i));
-            if (item == null) continue;
+            if (item == null || item.getType().isAir()) {
+                inv.setItem(i, GuiUtils.langButton(mm, Material.BARRIER,
+                        "admin-gui.invalid-item-title", Map.of(),
+                        "admin-gui.invalid-item-lore", Map.of()));
+                continue;
+            }
             ItemMeta meta = item.getItemMeta();
             if (meta != null) {
                 List<Component> lore = meta.hasLore() && meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
                 lore.add(Component.empty());
-                lore.add(GuiUtils.MM.deserialize("<red>右鍵 移除此物品獎勵</red>").decoration(TextDecoration.ITALIC, false));
+                lore.add(GuiUtils.noItalic(mm.get("admin-gui.reward-item-remove-hint")));
                 meta.lore(lore);
                 item.setItemMeta(meta);
             }
@@ -90,40 +113,47 @@ public class AdminRewardMenu {
         }
 
         GuiUtils.fillRow(inv, 45, Material.GRAY_STAINED_GLASS_PANE);
-        inv.setItem(45, GuiUtils.button(Material.OAK_DOOR, "<yellow>返回獎勵列表</yellow>", List.of()));
+        inv.setItem(45, GuiUtils.button(Material.OAK_DOOR, mm.get("admin-gui.back-list"), List.of()));
 
         if ("daily".equals(sectionPath)) {
             boolean enabled = cfg.getBoolean("daily.enabled", true);
-            inv.setItem(47, GuiUtils.button(enabled ? Material.LIME_DYE : Material.GRAY_DYE,
-                    enabled ? "<green>每日獎勵：已啟用</green>" : "<red>每日獎勵：已停用</red>",
-                    List.of("<gray>點擊切換開關")));
+            inv.setItem(47, GuiUtils.langButton(mm, enabled ? Material.LIME_DYE : Material.GRAY_DYE,
+                    enabled ? "admin-gui.reward-daily-on" : "admin-gui.reward-daily-off", Map.of(),
+                    "admin-gui.click-toggle-lore", Map.of()));
         }
 
-        int packsCount = cfg.getStringList(sectionPath + ".packs").size();
-        inv.setItem(48, GuiUtils.button(Material.ENDER_CHEST, "<gold>綁定直接抽取禮包 (" + packsCount + ")</gold>",
-                List.of("<gray>點擊開啟禮包勾選器")));
+        List<String> boundPacks = cfg.getStringList(sectionPath + ".packs");
+        inv.setItem(48, buildBoundButton(mm, Material.ENDER_CHEST, "admin-gui.bind-packs-name",
+                "admin-gui.bind-packs-lore", boundPacks));
 
-        int boxesCount = cfg.getStringList(sectionPath + ".gift-boxes").size();
-        inv.setItem(50, GuiUtils.button(Material.CHEST, "<light_purple>綁定實體禮物盒 (" + boxesCount + ")</light_purple>",
-                List.of("<gray>點擊開啟禮物盒勾選器")));
+        inv.setItem(49, GuiUtils.langButton(mm, Material.PAPER,
+                "admin-gui.reward-help-name", Map.of(),
+                "admin-gui.reward-help-lore", Map.of()));
 
-        inv.setItem(49, GuiUtils.button(Material.PAPER, "<aqua>操作說明</aqua>",
-                List.of("<gray>直接將背包物品拖放進上方空格", "<gray>即可加入無損 NBT 獎勵物品！")));
+        List<String> boundBoxes = cfg.getStringList(sectionPath + ".gift-boxes");
+        inv.setItem(50, buildBoundButton(mm, Material.CHEST, "admin-gui.bind-boxes-name",
+                "admin-gui.bind-boxes-lore", boundBoxes));
 
         int cmdsCount = cfg.getStringList(sectionPath + ".commands").size();
-        inv.setItem(52, GuiUtils.button(Material.COMMAND_BLOCK, "<gold>指令獎勵編輯 (" + cmdsCount + ")</gold>",
-                List.of("<gray>點擊管理此獎勵的執行指令")));
+        inv.setItem(52, GuiUtils.langButton(mm, Material.COMMAND_BLOCK,
+                "admin-gui.edit-commands-name", Map.of("%count%", String.valueOf(cmdsCount)),
+                "admin-gui.edit-commands-lore", Map.of()));
 
         if (!"daily".equals(sectionPath)) {
-            inv.setItem(53, GuiUtils.button(Material.TNT, "<red>刪除此里程碑</red>", List.of("<red>點擊後於聊天室確認刪除</red>")));
+            inv.setItem(53, GuiUtils.langButton(mm, Material.TNT,
+                    "admin-gui.reward-delete-name", Map.of(),
+                    "admin-gui.reward-delete-lore", Map.of()));
         }
         player.openInventory(inv);
     }
 
     public void handleListClick(Player player, AdminGuiHolder holder, InventoryClickEvent event) {
         event.setCancelled(true);
+        if (!GuiUtils.isLeftOrRight(event.getClick())) return;
+
         int slot = event.getRawSlot();
         int page = holder.getPage();
+        List<String> sections = collectRewardSections();
 
         if (slot == 45 && page > 0) {
             openList(player, page - 1);
@@ -133,21 +163,22 @@ public class AdminRewardMenu {
             coordinator.openMain(player);
         } else if (slot == 51) {
             promptNewMilestone(player, "cumulative", page);
-        } else if (slot == 53) {
+        } else if (slot == 53 && (page + 1) * PAGE_SIZE < sections.size()) {
             openList(player, page + 1);
-        } else if (slot >= 0 && slot < 45) {
-            List<String> sections = collectRewardSections();
-            int idx = page * 45 + slot;
+        } else if (slot >= 0 && slot < PAGE_SIZE) {
+            int idx = page * PAGE_SIZE + slot;
             if (idx < sections.size()) {
-                openEdit(player, sections.get(idx));
+                openEdit(player, sections.get(idx), page);
             }
         }
     }
 
     public void handleEditClick(Player player, AdminGuiHolder holder, InventoryClickEvent event) {
         String path = holder.getTargetId();
+        int returnListPage = holder.getReturnListPage();
         int rawSlot = event.getRawSlot();
         var cfg = coordinator.getConfigManager().getRewardsConfig();
+        MessageManager mm = coordinator.getMessageManager();
 
         if (rawSlot >= 54) {
             if (event.getAction() == InventoryAction.COLLECT_TO_CURSOR) {
@@ -158,14 +189,14 @@ public class AdminRewardMenu {
                 event.setCancelled(true);
                 ItemStack clicked = event.getCurrentItem();
                 List<String> items = new ArrayList<>(cfg.getStringList(path + ".items"));
-                if (clicked != null && !clicked.getType().isAir() && items.size() < 45) {
+                if (clicked != null && !clicked.getType().isAir() && items.size() < PAGE_SIZE) {
                     String b64 = ItemSerializer.toBase64(clicked);
                     if (b64 != null) {
                         items.add(b64);
                         cfg.set(path + ".items", items);
                         coordinator.getConfigManager().saveRewardsConfig();
                         event.setCurrentItem(null);
-                        openEdit(player, path);
+                        openEdit(player, path, returnListPage);
                     }
                 }
             }
@@ -173,45 +204,50 @@ public class AdminRewardMenu {
         }
 
         event.setCancelled(true);
+        ClickType click = event.getClick();
+        if (!GuiUtils.isLeftOrRight(click)) return;
+
         if (rawSlot == 45) {
-            openList(player, 0);
+            openList(player, returnListPage);
         } else if (rawSlot == 47 && "daily".equals(path)) {
             cfg.set("daily.enabled", !cfg.getBoolean("daily.enabled", true));
             coordinator.getConfigManager().saveRewardsConfig();
-            openEdit(player, path);
+            openEdit(player, path, returnListPage);
         } else if (rawSlot == 48) {
-            coordinator.openSelector(player, "reward:" + path, "packs", 0);
+            coordinator.openSelector(player, "reward:" + path, "packs", 0, returnListPage);
         } else if (rawSlot == 50) {
-            coordinator.openSelector(player, "reward:" + path, "gift-boxes", 0);
+            coordinator.openSelector(player, "reward:" + path, "gift-boxes", 0, returnListPage);
         } else if (rawSlot == 52) {
-            coordinator.openCommandList(player, "reward:" + path);
+            coordinator.openCommandList(player, "reward:" + path, 0, returnListPage);
         } else if (rawSlot == 53 && !"daily".equals(path)) {
-            coordinator.getPromptManager().prompt(player, "請輸入 confirm 確認刪除此里程碑：", input -> {
-                if ("confirm".equalsIgnoreCase(input.trim())) {
-                    cfg.set(path, null);
-                    coordinator.getConfigManager().saveRewardsConfig();
-                    openList(player, 0);
-                } else {
-                    openEdit(player, path);
-                }
-            }, () -> openEdit(player, path));
-        } else if (rawSlot >= 0 && rawSlot < 45) {
+            coordinator.getPromptManager().promptValidated(player,
+                    mm.getPlain("admin-gui.prompt-confirm-delete-milestone", Map.of("%section%", path)),
+                    input -> {
+                        if (!"confirm".equalsIgnoreCase(input.trim())) {
+                            return mm.getPlain("admin-gui.err-confirm-required", Map.of());
+                        }
+                        cfg.set(path, null);
+                        coordinator.getConfigManager().saveRewardsConfig();
+                        openList(player, returnListPage);
+                        return null;
+                    }, () -> openEdit(player, path, returnListPage));
+        } else if (rawSlot >= 0 && rawSlot < PAGE_SIZE) {
             List<String> items = new ArrayList<>(cfg.getStringList(path + ".items"));
-            if (rawSlot < items.size() && event.isRightClick()) {
+            if (rawSlot < items.size() && click.isRightClick()) {
                 items.remove(rawSlot);
                 cfg.set(path + ".items", items);
                 coordinator.getConfigManager().saveRewardsConfig();
-                openEdit(player, path);
-            } else if (rawSlot >= items.size()) {
+                openEdit(player, path, returnListPage);
+            } else if (rawSlot >= items.size() && click.isLeftClick()) {
                 ItemStack cursor = event.getCursor();
-                if (cursor != null && !cursor.getType().isAir() && items.size() < 45) {
+                if (cursor != null && !cursor.getType().isAir() && items.size() < PAGE_SIZE) {
                     String b64 = ItemSerializer.toBase64(cursor);
                     if (b64 != null) {
                         items.add(b64);
                         cfg.set(path + ".items", items);
                         coordinator.getConfigManager().saveRewardsConfig();
                         event.getView().setCursor(null);
-                        openEdit(player, path);
+                        openEdit(player, path, returnListPage);
                     }
                 }
             }
@@ -219,28 +255,50 @@ public class AdminRewardMenu {
     }
 
     private void promptNewMilestone(Player player, String type, int page) {
-        String label = "streak".equals(type) ? "連續簽到" : "累積簽到";
-        coordinator.getPromptManager().prompt(player, "請輸入新的" + label + "里程碑天數（正整數）：", input -> {
+        MessageManager mm = coordinator.getMessageManager();
+        String promptKey = "streak".equals(type) ? "admin-gui.prompt-new-streak" : "admin-gui.prompt-new-cumulative";
+        coordinator.getPromptManager().promptValidated(player, mm.getPlain(promptKey, Map.of()), input -> {
+            int days;
             try {
-                int days = Integer.parseInt(input.trim());
-                if (days <= 0) {
-                    openList(player, page);
-                    return;
-                }
-                String path = type + "." + days;
-                var cfg = coordinator.getConfigManager().getRewardsConfig();
-                if (!cfg.contains(path)) {
-                    cfg.set(path + ".commands", List.of());
-                    cfg.set(path + ".items", List.of());
-                    cfg.set(path + ".packs", List.of());
-                    cfg.set(path + ".gift-boxes", List.of());
-                    coordinator.getConfigManager().saveRewardsConfig();
-                }
-                openEdit(player, path);
+                days = Integer.parseInt(input.trim());
             } catch (NumberFormatException e) {
-                openList(player, page);
+                return mm.getPlain("admin-gui.err-invalid-number", Map.of());
             }
+            if (days <= 0) {
+                return mm.getPlain("admin-gui.err-invalid-int-min", Map.of("%min%", "1"));
+            }
+            String path = type + "." + days;
+            var cfg = coordinator.getConfigManager().getRewardsConfig();
+            if (cfg.contains(path)) {
+                return mm.getPlain("admin-gui.err-duplicate-id", Map.of("%id%", path));
+            }
+            cfg.set(path + ".commands", List.of());
+            cfg.set(path + ".items", List.of());
+            cfg.set(path + ".packs", List.of());
+            cfg.set(path + ".gift-boxes", List.of());
+            coordinator.getConfigManager().saveRewardsConfig();
+            openEdit(player, path, page);
+            return null;
         }, () -> openList(player, page));
+    }
+
+    private ItemStack buildBoundButton(MessageManager mm, Material mat, String nameKey, String loreKey, List<String> boundIds) {
+        Component name = mm.get(nameKey, Map.of("%count%", String.valueOf(boundIds.size())));
+        List<Component> lore = new ArrayList<>();
+        if (boundIds.isEmpty()) {
+            lore.add(GuiUtils.noItalic(mm.get("admin-gui.none-bound")));
+        } else {
+            int limit = Math.min(3, boundIds.size());
+            for (int i = 0; i < limit; i++) {
+                lore.add(GuiUtils.noItalic(mm.get("admin-gui.bound-preview-entry", Map.of("%id%", boundIds.get(i)))));
+            }
+            if (boundIds.size() > 3) {
+                lore.add(GuiUtils.noItalic(mm.get("admin-gui.bound-more", Map.of("%count%", String.valueOf(boundIds.size())))));
+            }
+        }
+        lore.add(Component.empty());
+        lore.addAll(GuiUtils.parseLoreList(mm, loreKey, Map.of(), Map.of()));
+        return GuiUtils.button(mat, name, lore);
     }
 
     private List<String> collectRewardSections() {
@@ -263,10 +321,16 @@ public class AdminRewardMenu {
         }
     }
 
-    private String formatSectionTitle(String path) {
-        if ("daily".equals(path)) return "<yellow><bold>每日基礎簽到獎勵</bold></yellow>";
-        if (path.startsWith("streak.")) return "<gold><bold>連續簽到第 " + path.substring(7) + " 天</bold></gold>";
-        if (path.startsWith("cumulative.")) return "<aqua><bold>累積簽到第 " + path.substring(11) + " 天</bold></aqua>";
-        return "<white>" + path + "</white>";
+    private Component formatSectionTitle(MessageManager mm, String path) {
+        if ("daily".equals(path)) {
+            return mm.get("admin-gui.reward-section-daily");
+        }
+        if (path.startsWith("streak.")) {
+            return mm.get("admin-gui.reward-section-streak", Map.of("%days%", path.substring(7)));
+        }
+        if (path.startsWith("cumulative.")) {
+            return mm.get("admin-gui.reward-section-cumulative", Map.of("%days%", path.substring(11)));
+        }
+        return Component.text(path);
     }
 }

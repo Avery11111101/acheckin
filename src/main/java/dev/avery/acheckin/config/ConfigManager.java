@@ -1,5 +1,6 @@
 package dev.avery.acheckin.config;
 
+import org.bukkit.configuration.Configuration;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -26,6 +27,22 @@ public class ConfigManager {
     public void reloadAll() {
         plugin.saveDefaultConfig();
         plugin.reloadConfig();
+        FileConfiguration cfg = plugin.getConfig();
+        Configuration defaults = cfg.getDefaults();
+        boolean hasMissingDefaults = false;
+        if (defaults != null) {
+            for (String key : defaults.getKeys(true)) {
+                if (!defaults.isConfigurationSection(key) && !cfg.isSet(key)) {
+                    hasMissingDefaults = true;
+                    break;
+                }
+            }
+        }
+        cfg.options().copyDefaults(true);
+        if (hasMissingDefaults) {
+            plugin.saveConfig();
+        }
+
         saveResourceIfAbsent("rewards.yml");
         saveResourceIfAbsent("packs.yml");
         saveResourceIfAbsent("holidays.yml");
@@ -90,7 +107,7 @@ public class ConfigManager {
     }
 
     public String getLanguage() {
-        return getConfig().getString("language", "en_US");
+        return getConfig().getString("language", "zh_TW");
     }
 
     public boolean isCheckInEnabled() {

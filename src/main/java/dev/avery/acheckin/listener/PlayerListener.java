@@ -1,6 +1,8 @@
 package dev.avery.acheckin.listener;
 
 import dev.avery.acheckin.checkin.CheckInManager;
+import dev.avery.acheckin.checkin.HolidayEvent;
+import dev.avery.acheckin.checkin.HolidayManager;
 import dev.avery.acheckin.config.ConfigManager;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.PackManager;
@@ -9,6 +11,7 @@ import dev.avery.acheckin.pack.PackPreviewHolder;
 import dev.avery.acheckin.pack.RandomPack;
 import dev.avery.acheckin.storage.DatabaseManager;
 import dev.avery.acheckin.updater.GitHubUpdater;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
@@ -24,7 +27,9 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 public class PlayerListener implements Listener {
     private final JavaPlugin plugin;
@@ -33,17 +38,25 @@ public class PlayerListener implements Listener {
     private final DatabaseManager databaseManager;
     private final CheckInManager checkInManager;
     private final PackManager packManager;
+    private final HolidayManager holidayManager;
     private final GitHubUpdater updater;
 
     public PlayerListener(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                           DatabaseManager databaseManager, CheckInManager checkInManager,
                           PackManager packManager, GitHubUpdater updater) {
+        this(plugin, configManager, messageManager, databaseManager, checkInManager, packManager, null, updater);
+    }
+
+    public PlayerListener(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
+                          DatabaseManager databaseManager, CheckInManager checkInManager,
+                          PackManager packManager, HolidayManager holidayManager, GitHubUpdater updater) {
         this.plugin = plugin;
         this.configManager = configManager;
         this.messageManager = messageManager;
         this.databaseManager = databaseManager;
         this.checkInManager = checkInManager;
         this.packManager = packManager;
+        this.holidayManager = holidayManager;
         this.updater = updater;
     }
 
@@ -51,22 +64,40 @@ public class PlayerListener implements Listener {
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
 
-        if (configManager.isCheckInEnabled() && configManager.isJoinNotifyEnabled()) {
-            databaseManager.loadPlayer(player.getUniqueId(), player.getName()).thenAccept(data -> {
-                if (checkInManager.canCheckIn(data, System.currentTimeMillis())) {
-                    Bukkit.getGlobalRegionScheduler().runDelayed(plugin, task -> {
-                        if (player.isOnline()) {
-                            messageManager.send(player, "checkin.join-reminder");
-                        }
-                    }, configManager.getJoinNotifyDelayTicks());
+        if (configManager.isCheckInEnabled()
+                && configManager.isJoinNotifyEnabled()
+                && player.hasPermission("acheckin.use")) {
+            Bukkit.getGlobalRegionScheduler().runDelayed(plugin, delayTask -> {
+                if (!player.isOnline() || !plugin.isEnabled()) {
+                    return;
                 }
-            }).exceptionally(ex -> null);
+                databaseManager.loadPlayer(player.getUniqueId(), player.getName())
+                        .thenAccept(data -> {
+                            if (!plugin.isEnabled()) return;
+                            Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                                if (!player.isOnline()) return;
+                                // 延遲結束後於主執行緒重新判定，確保斷線回滾後重登仍能收到提醒，且已簽到者不會誤收
+                                if (!checkInManager.canCheckIn(data, System.currentTimeMillis())) {
+                                    return;
+                                }
+                                messageManager.send(player, "checkin.join-reminder");
+                                if (configManager.getConfig().getBoolean("check-in.join-notify.title", true)) {
+                                    checkInManager.showTodayCheckInTitle(player, resolveTodayHolidayDisplayName());
+                                }
+                            });
+                        })
+                        .exceptionally(ex -> {
+                            plugin.getLogger().warning("Failed to load check-in status on join for " + player.getName() + ": " + ex.getMessage());
+                            return null;
+                        });
+            }, configManager.getJoinNotifyDelayTicks());
         }
 
         if (player.hasPermission("acheckin.admin")
                 && configManager.getConfig().getBoolean("updater.enabled", true)
                 && configManager.getConfig().getBoolean("updater.notify-admin-on-join", true)) {
             updater.fetchRelease(null).thenAccept(info -> {
+                if (!plugin.isEnabled()) return;
                 if (updater.isNewer(info.tag())) {
                     Bukkit.getGlobalRegionScheduler().runDelayed(plugin, task -> {
                         if (player.isOnline()) {
@@ -77,8 +108,27 @@ public class PlayerListener implements Listener {
                         }
                     }, 40L);
                 }
-            }).exceptionally(ex -> null);
+            }).exceptionally(ex -> {
+                plugin.getLogger().warning("Failed to check GitHub updates on join: " + ex.getMessage());
+                return null;
+            });
         }
+    }
+
+    private String resolveTodayHolidayDisplayName() {
+        if (holidayManager == null) {
+            return null;
+        }
+        List<HolidayEvent> active = holidayManager.getActiveHolidays(checkInManager.getCurrentUtcDate());
+        if (active.isEmpty()) {
+            return null;
+        }
+        if (active.size() == 1) {
+            return active.get(0).displayName();
+        }
+        return active.stream()
+                .map(HolidayEvent::displayName)
+                .collect(Collectors.joining("<gray>、</gray>"));
     }
 
     @EventHandler
@@ -90,9 +140,13 @@ public class PlayerListener implements Listener {
 
         // 無論主手或副手，先取消互動/方塊放置，避免副手放置導致禮物盒遺失 PDC 標籤
         event.setCancelled(true);
-        if (event.getHand() != EquipmentSlot.HAND) return;
-
         Player player = event.getPlayer();
+        if (event.getHand() != EquipmentSlot.HAND) {
+            if (!packManager.isGiftBox(player.getInventory().getItemInMainHand())) {
+                messageManager.send(player, "giftbox.main-hand-only");
+            }
+            return;
+        }
         if (!player.hasPermission("acheckin.use")) {
             messageManager.send(player, "admin.no-permission");
             return;
@@ -166,9 +220,20 @@ public class PlayerListener implements Listener {
      */
     private void consumeAndOpenGiftBox(Player player, ItemStack targetBox, String packId, boolean closeInventory) {
         RandomPack pack = packManager.getPack(packId);
-        if (pack == null || pack.entries().isEmpty()
-                || (pack.mode() == PackMode.RANDOM && pack.totalWeight() <= 0)) {
-            messageManager.send(player, "pack.not-found", Map.of("%pack%", packId));
+        if (pack == null) {
+            messageManager.send(player, "pack.not-found", Map.of("%pack%", packId != null ? packId : ""));
+            if (closeInventory) {
+                player.closeInventory();
+            }
+            return;
+        }
+        if (pack.entries().isEmpty() || (pack.mode() == PackMode.RANDOM && pack.totalWeight() <= 0)) {
+            messageManager.send(
+                    player,
+                    "pack.empty",
+                    Map.of(),
+                    Map.of("%pack%", MiniMessage.miniMessage().deserialize(pack.displayName()))
+            );
             if (closeInventory) {
                 player.closeInventory();
             }

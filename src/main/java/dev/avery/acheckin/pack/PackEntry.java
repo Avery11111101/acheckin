@@ -33,10 +33,13 @@ public record PackEntry(
                 return ItemSerializer.cloneWithAmount(restored, amount);
             }
         }
-        ItemStack item = new ItemStack(material, Math.max(1, Math.min(amount, material.getMaxStackSize())));
+        Material safeMaterial = (material != null && !material.isAir()) ? material : Material.STONE;
+        ItemStack item = new ItemStack(safeMaterial, Math.max(1, Math.min(amount, safeMaterial.getMaxStackSize())));
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
-            meta.displayName(miniMessage.deserialize(displayName).decoration(TextDecoration.ITALIC, false));
+            if (hasCustomDisplayName()) {
+                meta.displayName(miniMessage.deserialize(displayName).decoration(TextDecoration.ITALIC, false));
+            }
             if (lore != null && !lore.isEmpty()) {
                 List<Component> loreComps = new ArrayList<>();
                 for (String line : lore) {
@@ -50,16 +53,28 @@ public record PackEntry(
     }
 
     /**
+     * 判斷此項目是否有明確自訂的顯示名稱（排除僅為材質預設名稱或空白的情況）。
+     */
+    public boolean hasCustomDisplayName() {
+        return displayName != null
+                && !displayName.isBlank()
+                && (material == null || !displayName.equalsIgnoreCase(material.name()));
+    }
+
+    /**
      * 取得可讀顯示名稱（供抽獎公告與 Discord Webhook 使用）。
      */
     public String resolveDisplayLabel(MiniMessage miniMessage) {
         if (serializedItem != null && !serializedItem.isBlank()) {
             ItemStack restored = ItemSerializer.fromBase64(serializedItem);
-            if (restored != null) {
+            if (restored != null && !restored.getType().isAir()) {
                 return ItemSerializer.getDisplayName(restored) + (amount > 1 ? " x" + amount : "");
             }
         }
-        return displayName;
+        if (displayName != null && !displayName.isBlank()) {
+            return displayName;
+        }
+        return material != null ? material.name() : id;
     }
 
     /**
@@ -74,10 +89,7 @@ public record PackEntry(
             }
         }
         if (base == null) {
-            boolean hasCustomName = displayName != null
-                    && !displayName.isBlank()
-                    && (material == null || !displayName.equalsIgnoreCase(material.name()));
-            if (hasCustomName || (commands != null && !commands.isEmpty()) || material == null) {
+            if (hasCustomDisplayName() || (commands != null && !commands.isEmpty()) || material == null) {
                 base = miniMessage.deserialize(displayName != null ? displayName : id);
             } else {
                 base = Component.translatable(material);

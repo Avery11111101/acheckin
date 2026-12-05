@@ -1,7 +1,9 @@
 package dev.avery.acheckin.checkin;
 
 import dev.avery.acheckin.config.ConfigManager;
+import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -10,17 +12,28 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Logger;
 
 /**
  * 節日特殊簽到管理員（讀取、儲存、新增、刪除 holidays.yml）。
  */
 public class HolidayManager {
+    private final JavaPlugin plugin;
     private final ConfigManager configManager;
     private final Map<String, HolidayEvent> holidays = new LinkedHashMap<>();
 
     public HolidayManager(ConfigManager configManager) {
+        this(null, configManager);
+    }
+
+    public HolidayManager(JavaPlugin plugin, ConfigManager configManager) {
+        this.plugin = plugin;
         this.configManager = configManager;
         reload();
+    }
+
+    private Logger getLogger() {
+        return plugin != null ? plugin.getLogger() : Bukkit.getLogger();
     }
 
     public void reload() {
@@ -31,12 +44,20 @@ public class HolidayManager {
         for (String id : sec.getKeys(false)) {
             ConfigurationSection h = sec.getConfigurationSection(id);
             if (h == null) continue;
+            String startDate = h.getString("start-date", "12-24");
+            String endDate = h.getString("end-date", "12-26");
+            if (HolidayEvent.parseMonthDay(startDate) == null) {
+                getLogger().warning("Holiday '" + id + "' has invalid start-date '" + startDate + "' (expected MM-dd).");
+            }
+            if (HolidayEvent.parseMonthDay(endDate) == null) {
+                getLogger().warning("Holiday '" + id + "' has invalid end-date '" + endDate + "' (expected MM-dd).");
+            }
             holidays.put(id, new HolidayEvent(
                     id,
                     h.getBoolean("enabled", false),
                     h.getString("display-name", id),
-                    h.getString("start-date", "12-24"),
-                    h.getString("end-date", "12-26"),
+                    startDate,
+                    endDate,
                     h.getBoolean("once-per-event", true),
                     h.getStringList("items"),
                     h.getStringList("packs"),

@@ -5,7 +5,7 @@ import org.bukkit.inventory.InventoryHolder;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * 管理員編輯面板通用 InventoryHolder，記錄當前頁面與上下文資訊。
+ * 管理員編輯面板通用 InventoryHolder，記錄當前頁面、目標項目、頁碼、編輯模式與返回頁碼上下文。
  */
 public class AdminGuiHolder implements InventoryHolder {
     public enum PageType {
@@ -16,6 +16,7 @@ public class AdminGuiHolder implements InventoryHolder {
         PACK_APPEARANCE,
         PACK_CONTENTS,
         PACK_ENTRY_EDIT,
+        PACK_ENTRY_LORE,
         REWARD_LIST,
         REWARD_EDIT,
         HOLIDAY_LIST,
@@ -28,6 +29,7 @@ public class AdminGuiHolder implements InventoryHolder {
         WEIGHT,
         AMOUNT,
         DETAILS,
+        REORDER,
         DELETE
     }
 
@@ -36,18 +38,27 @@ public class AdminGuiHolder implements InventoryHolder {
     private final String subKey;
     private final int page;
     private final ContentEditMode contentEditMode;
+    private final int returnListPage;
+    private final String entryId;
     private Inventory inventory;
 
     public AdminGuiHolder(PageType pageType, String targetId, String subKey, int page, ContentEditMode contentEditMode) {
+        this(pageType, targetId, subKey, page, contentEditMode, 0, "");
+    }
+
+    public AdminGuiHolder(PageType pageType, String targetId, String subKey, int page,
+                          ContentEditMode contentEditMode, int returnListPage, String entryId) {
         this.pageType = pageType;
-        this.targetId = targetId;
-        this.subKey = subKey;
-        this.page = page;
-        this.contentEditMode = contentEditMode;
+        this.targetId = targetId != null ? targetId : "";
+        this.subKey = subKey != null ? subKey : "";
+        this.page = Math.max(0, page);
+        this.contentEditMode = contentEditMode != null ? contentEditMode : ContentEditMode.WEIGHT;
+        this.returnListPage = Math.max(0, returnListPage);
+        this.entryId = entryId != null ? entryId : "";
     }
 
     public AdminGuiHolder(PageType pageType) {
-        this(pageType, "", "", 0, ContentEditMode.WEIGHT);
+        this(pageType, "", "", 0, ContentEditMode.WEIGHT, 0, "");
     }
 
     public PageType getPageType() {
@@ -68,6 +79,14 @@ public class AdminGuiHolder implements InventoryHolder {
 
     public ContentEditMode getContentEditMode() {
         return contentEditMode;
+    }
+
+    public int getReturnListPage() {
+        return returnListPage;
+    }
+
+    public String getEntryId() {
+        return entryId;
     }
 
     public void setInventory(Inventory inventory) {

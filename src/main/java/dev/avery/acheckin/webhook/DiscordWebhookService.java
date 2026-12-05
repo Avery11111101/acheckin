@@ -13,12 +13,18 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 public class DiscordWebhookService {
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
     private final MessageManager messageManager;
     private final HttpClient httpClient;
+    private final Set<CompletableFuture<Void>> inFlight = ConcurrentHashMap.newKeySet();
+    private volatile boolean closed = false;
 
     public DiscordWebhookService(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager) {
         this.plugin = plugin;
@@ -39,6 +45,9 @@ public class DiscordWebhookService {
     }
 
     public void sendEvent(String eventKey, String title, String description, int color) {
+        if (closed) {
+            return;
+        }
         var cfg = configManager.getConfig();
         if (!cfg.getBoolean("discord-webhook.enabled", false)) {
             return;
@@ -66,14 +75,48 @@ public class DiscordWebhookService {
                 .POST(HttpRequest.BodyPublishers.ofString(payload))
                 .build();
 
-        httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding())
-                .whenComplete((resp, err) -> {
-                    if (err != null) {
-                        plugin.getLogger().warning("Discord webhook error: " + err.getMessage());
-                    } else if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                        plugin.getLogger().warning("Discord webhook HTTP " + resp.statusCode());
+        CompletableFuture<Void> future = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                .thenAccept(resp -> {
+                    int code = resp.statusCode();
+                    if (code == 429) {
+                        String retryAfter = resp.headers().firstValue("Retry-After").orElse("unknown");
+                        plugin.getLogger().warning("Discord webhook rate limited (HTTP 429, Retry-After=" + retryAfter
+                                + "): " + truncate(resp.body()));
+                    } else if (code >= 400 && code < 500) {
+                        plugin.getLogger().warning("Discord webhook client error (HTTP " + code + "): " + truncate(resp.body()));
+                    } else if (code < 200 || code >= 300) {
+                        plugin.getLogger().warning("Discord webhook HTTP " + code);
                     }
+                })
+                .exceptionally(err -> {
+                    Throwable cause = err.getCause() != null ? err.getCause() : err;
+                    plugin.getLogger().warning("Discord webhook error: " + cause.getMessage());
+                    return null;
                 });
+        inFlight.add(future);
+        future.whenComplete((v, ex) -> inFlight.remove(future));
+    }
+
+    /**
+     * 停機時有限等待進行中的 Webhook 請求（最多 2 秒），並釋放 HttpClient 資源。
+     */
+    public void close() {
+        closed = true;
+        CompletableFuture<?>[] pending = inFlight.toArray(new CompletableFuture[0]);
+        if (pending.length > 0) {
+            try {
+                CompletableFuture.allOf(pending).get(2, TimeUnit.SECONDS);
+            } catch (Exception ignored) {
+            }
+        }
+        httpClient.shutdownNow();
+        httpClient.close();
+    }
+
+    private static String truncate(String body) {
+        if (body == null || body.isBlank()) return "";
+        String clean = body.replaceAll("\\s+", " ").trim();
+        return clean.length() > 160 ? clean.substring(0, 160) + "..." : clean;
     }
 
     static boolean isValidHttpsUrl(String url) {

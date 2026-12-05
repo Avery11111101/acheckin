@@ -1,20 +1,36 @@
 # 加權隨機禮包與禮物盒設定檔
 # 每個禮包同時支援直接開啟（獎勵／指令）以及作為實體禮物盒發放
+# 支援選填欄位說明：
+#   expire-hours: 禮物盒過期小時數；省略時繼承 config.yml 的 gift-box.default-expire-hours
+#   appearance.item-base64: 透過 /acheckin admin edit 放入的無損 NBT 禮物盒外觀（Base64）
+#   shop:
+#     price: 0.0           # 商店售價（> 0 代表上架至 /acheckin shop，0 代表不上架）
+#     currency: "VAULT"    # 幣別：VAULT（金幣）或 PLAYER_POINTS（點數）
+#     daily-limit: 0       # 每日限購次數（0 = 不限）
+#     total-limit: 0       # 帳號總限購次數（0 = 不限）
+#   entries.<id>.item-base64: 無損 NBT 物品序列化字串（Base64，優先於 material/name/lore）
 packs:
   starter_pack:
     # 禮包顯示名稱（支援 MiniMessage 格式）
     display-name: "<gold><bold>新手隨機補給包</bold></gold>"
     # 發放模式：RANDOM（依權重隨機抽取 1 項）或 ALL（不隨機，固定發放全部內容物）
     mode: "RANDOM"
-    # 作為禮物盒發放時的有效期限（小時）；<= 0 代表永久有效
+    # 作為禮物盒發放時的有效期限（小時）；<= 0 代表永久有效（省略時繼承全域設定）
     expire-hours: 24
-    # 禮物盒物品外觀設定
+    # 禮物盒物品外觀設定（省略或留空時繼承 config.yml 的 gift-box.default-appearance）
     appearance:
       material: "PLAYER_HEAD"
       skull-texture: ""
       custom-model-data: 0
       item-model: ""
-    # 禮包內容物清單（依 weight 權重計算抽取機率）
+      # item-base64: ""
+    # 禮包商店設定（選填，預設不上架）
+    # shop:
+    #   price: 100.0
+    #   currency: "VAULT"
+    #   daily-limit: 1
+    #   total-limit: 0
+    # 禮包內容物清單（依 weight 權重計算抽取機率；weight: 0 會保留設定但不會被 RANDOM 抽中）
     entries:
       iron:
         weight: 50.0

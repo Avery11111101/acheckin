@@ -25,6 +25,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -32,12 +33,17 @@ import java.util.regex.Pattern;
 public class GitHubUpdater {
     private static final String GITHUB_REPO = "Avery11111101/acheckin";
     private static final Pattern SHA256_PATTERN = Pattern.compile("\\b([a-fA-F0-9]{64})\\b");
+    private static final long CACHE_TTL_MILLIS = Duration.ofMinutes(10).toMillis();
 
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
     private final HttpClient httpClient;
     private volatile String latestCachedTag;
     private volatile String latestPrereleaseCachedTag;
+    private volatile ReleaseInfo latestCachedRelease;
+    private volatile long latestCachedAt;
+    private volatile ReleaseInfo latestPrereleaseCachedRelease;
+    private volatile long latestPrereleaseCachedAt;
 
     public GitHubUpdater(JavaPlugin plugin, ConfigManager configManager) {
         this.plugin = plugin;
@@ -51,7 +57,12 @@ public class GitHubUpdater {
 
     public record ReleaseInfo(String tag, String jarDownloadUrl, String sha256DownloadUrl) {}
 
-    public record UpdateResult(boolean success, boolean directReplaced, String tag, String error) {}
+    public record UpdateResult(boolean success, boolean directReplaced, String tag, String error,
+                               String errorKey, Map<String, String> errorPlaceholders) {
+        public UpdateResult(boolean success, boolean directReplaced, String tag, String error) {
+            this(success, directReplaced, tag, error, null, Map.of());
+        }
+    }
 
     public String getCurrentVersion() {
         return plugin.getPluginMeta().getVersion();
@@ -66,10 +77,24 @@ public class GitHubUpdater {
     }
 
     public CompletableFuture<ReleaseInfo> fetchRelease(String tagOrNull) {
+        return fetchRelease(tagOrNull, false);
+    }
+
+    public CompletableFuture<ReleaseInfo> fetchRelease(String tagOrNull, boolean forceRefresh) {
         String normalized = tagOrNull == null ? "" : tagOrNull.trim();
         String lower = normalized.toLowerCase(Locale.ROOT);
         boolean isLatestStable = normalized.isEmpty() || lower.equals("latest") || lower.equals("stable");
         boolean isLatestPrerelease = lower.equals("prerelease") || lower.equals("beta") || lower.equals("dev");
+
+        long now = System.currentTimeMillis();
+        if (!forceRefresh) {
+            if (isLatestStable && latestCachedRelease != null && (now - latestCachedAt) < CACHE_TTL_MILLIS) {
+                return CompletableFuture.completedFuture(latestCachedRelease);
+            }
+            if (isLatestPrerelease && latestPrereleaseCachedRelease != null && (now - latestPrereleaseCachedAt) < CACHE_TTL_MILLIS) {
+                return CompletableFuture.completedFuture(latestPrereleaseCachedRelease);
+            }
+        }
 
         String endpoint;
         if (isLatestStable) {
@@ -91,18 +116,35 @@ public class GitHubUpdater {
 
         return httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                 .thenApply(resp -> {
-                    if (resp.statusCode() != 200) {
-                        throw new RuntimeException("GitHub API returned HTTP " + resp.statusCode());
+                    int status = resp.statusCode();
+                    if (status == 403 || status == 429) {
+                        String retryAfter = resp.headers().firstValue("Retry-After").orElse(null);
+                        String reset = resp.headers().firstValue("X-RateLimit-Reset").orElse(null);
+                        String extra = retryAfter != null
+                                ? " (retry after " + retryAfter + "s)"
+                                : (reset != null ? " (rate limit reset epoch: " + reset + ")" : "");
+                        throw new RuntimeException("GitHub API rate limit exceeded: HTTP " + status + extra);
                     }
+                    if (status == 404) {
+                        throw new RuntimeException("GitHub release not found (HTTP 404)");
+                    }
+                    if (status != 200) {
+                        throw new RuntimeException("GitHub API returned HTTP " + status);
+                    }
+                    long fetchedAt = System.currentTimeMillis();
                     if (isLatestPrerelease) {
                         ReleaseInfo info = findLatestPrerelease(resp.body());
+                        latestPrereleaseCachedRelease = info;
                         latestPrereleaseCachedTag = info.tag();
+                        latestPrereleaseCachedAt = fetchedAt;
                         return info;
                     }
                     JsonObject obj = JsonParser.parseString(resp.body()).getAsJsonObject();
                     ReleaseInfo info = parseReleaseObject(obj);
                     if (isLatestStable) {
+                        latestCachedRelease = info;
                         latestCachedTag = info.tag();
+                        latestCachedAt = fetchedAt;
                     }
                     return info;
                 });
@@ -258,71 +300,101 @@ public class GitHubUpdater {
             if (!isNewer(info.tag())) {
                 return CompletableFuture.completedFuture(new UpdateResult(
                         false, false, info.tag(),
-                        "Refused non-newer or downgrade version: " + info.tag() + " (current: " + getCurrentVersion() + ")"
+                        "Refused non-newer or downgrade version: " + info.tag() + " (current: " + getCurrentVersion() + ")",
+                        "updater.err-not-newer",
+                        Map.of("%tag%", info.tag(), "%current%", getCurrentVersion())
                 ));
             }
             if (!isTrustedHttpsUrl(info.jarDownloadUrl())) {
                 return CompletableFuture.completedFuture(new UpdateResult(
-                        false, false, info.tag(), "Untrusted JAR download URL"
+                        false, false, info.tag(),
+                        "Untrusted JAR download URL",
+                        "updater.err-untrusted-url",
+                        Map.of()
                 ));
             }
             if (info.sha256DownloadUrl() == null || !isTrustedHttpsUrl(info.sha256DownloadUrl())) {
                 return CompletableFuture.completedFuture(new UpdateResult(
-                        false, false, info.tag(), "Release does not provide a trusted SHA-256 checksum asset"
+                        false, false, info.tag(),
+                        "Release does not provide a trusted SHA-256 checksum asset",
+                        "updater.err-no-sha256",
+                        Map.of()
                 ));
             }
 
+            final Path tempFile;
             try {
-                Path tempFile = Files.createTempFile("acheckin-update-", ".jar");
-                HttpRequest downloadReq = HttpRequest.newBuilder()
-                        .uri(URI.create(info.jarDownloadUrl()))
-                        .timeout(Duration.ofSeconds(60))
-                        .header("User-Agent", "ACheckIn-Updater")
-                        .GET()
-                        .build();
-
-                HttpRequest shaReq = HttpRequest.newBuilder()
-                        .uri(URI.create(info.sha256DownloadUrl()))
-                        .timeout(Duration.ofSeconds(15))
-                        .header("User-Agent", "ACheckIn-Updater")
-                        .GET()
-                        .build();
-
-                CompletableFuture<HttpResponse<Path>> jarFuture = httpClient.sendAsync(downloadReq, HttpResponse.BodyHandlers.ofFile(tempFile));
-                CompletableFuture<HttpResponse<String>> shaFuture = httpClient.sendAsync(shaReq, HttpResponse.BodyHandlers.ofString());
-
-                return jarFuture.thenCombine(shaFuture, (jarResp, shaResp) -> {
-                    if (jarResp.statusCode() != 200) {
-                        deleteQuietly(tempFile);
-                        return new UpdateResult(false, false, info.tag(), "Download HTTP " + jarResp.statusCode());
-                    }
-                    if (shaResp.statusCode() != 200) {
-                        deleteQuietly(tempFile);
-                        return new UpdateResult(false, false, info.tag(), "Checksum HTTP " + shaResp.statusCode());
-                    }
-                    String expectedHash = extractSha256(shaResp.body());
-                    if (expectedHash == null) {
-                        deleteQuietly(tempFile);
-                        return new UpdateResult(false, false, info.tag(), "Invalid SHA-256 checksum format");
-                    }
-                    try {
-                        String actualHash = computeFileSha256(tempFile);
-                        if (!MessageDigest.isEqual(
-                                expectedHash.getBytes(StandardCharsets.US_ASCII),
-                                actualHash.getBytes(StandardCharsets.US_ASCII))) {
-                            deleteQuietly(tempFile);
-                            return new UpdateResult(false, false, info.tag(), "SHA-256 verification failed");
-                        }
-                    } catch (IOException | NoSuchAlgorithmException e) {
-                        deleteQuietly(tempFile);
-                        return new UpdateResult(false, false, info.tag(), "SHA-256 computation error: " + e.getMessage());
-                    }
-                    return installJar(tempFile, info.tag());
-                });
+                tempFile = Files.createTempFile("acheckin-update-", ".jar");
             } catch (IOException e) {
                 return CompletableFuture.completedFuture(new UpdateResult(false, false, info.tag(), e.getMessage()));
             }
-        }).exceptionally(ex -> new UpdateResult(false, false, tagOrNull == null ? "latest" : tagOrNull, ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage()));
+
+            HttpRequest downloadReq = HttpRequest.newBuilder()
+                    .uri(URI.create(info.jarDownloadUrl()))
+                    .timeout(Duration.ofSeconds(60))
+                    .header("User-Agent", "ACheckIn-Updater")
+                    .GET()
+                    .build();
+
+            HttpRequest shaReq = HttpRequest.newBuilder()
+                    .uri(URI.create(info.sha256DownloadUrl()))
+                    .timeout(Duration.ofSeconds(15))
+                    .header("User-Agent", "ACheckIn-Updater")
+                    .GET()
+                    .build();
+
+            CompletableFuture<HttpResponse<Path>> jarFuture = httpClient.sendAsync(downloadReq, HttpResponse.BodyHandlers.ofFile(tempFile));
+            CompletableFuture<HttpResponse<String>> shaFuture = httpClient.sendAsync(shaReq, HttpResponse.BodyHandlers.ofString());
+
+            return jarFuture.thenCombine(shaFuture, (jarResp, shaResp) -> {
+                if (jarResp.statusCode() != 200) {
+                    return new UpdateResult(false, false, info.tag(),
+                            "Download HTTP " + jarResp.statusCode(),
+                            "updater.err-download-http",
+                            Map.of("%code%", String.valueOf(jarResp.statusCode())));
+                }
+                if (shaResp.statusCode() != 200) {
+                    return new UpdateResult(false, false, info.tag(),
+                            "Checksum HTTP " + shaResp.statusCode(),
+                            "updater.err-checksum-http",
+                            Map.of("%code%", String.valueOf(shaResp.statusCode())));
+                }
+                String expectedHash = extractSha256(shaResp.body());
+                if (expectedHash == null) {
+                    return new UpdateResult(false, false, info.tag(),
+                            "Invalid SHA-256 checksum format",
+                            "updater.err-invalid-sha256",
+                            Map.of());
+                }
+                try {
+                    String actualHash = computeFileSha256(tempFile);
+                    if (!MessageDigest.isEqual(
+                            expectedHash.getBytes(StandardCharsets.US_ASCII),
+                            actualHash.getBytes(StandardCharsets.US_ASCII))) {
+                        return new UpdateResult(false, false, info.tag(),
+                                "SHA-256 verification failed",
+                                "updater.err-sha256-mismatch",
+                                Map.of());
+                    }
+                } catch (IOException | NoSuchAlgorithmException e) {
+                    return new UpdateResult(false, false, info.tag(), "SHA-256 computation error: " + e.getMessage());
+                }
+                return installJar(tempFile, info.tag());
+            }).whenComplete((res, ex) -> {
+                if (ex != null || res == null || !res.success()) {
+                    deleteQuietly(tempFile);
+                }
+            });
+        }).exceptionally(ex -> new UpdateResult(
+                false, false,
+                tagOrNull == null ? "latest" : tagOrNull,
+                ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage()
+        ));
+    }
+
+    public void close() {
+        httpClient.shutdownNow();
+        httpClient.close();
     }
 
     static String extractSha256(String body) {
@@ -351,7 +423,7 @@ public class GitHubUpdater {
     }
 
     private UpdateResult installJar(Path tempFile, String tag) {
-        String replaceMode = configManager.getConfig().getString("updater.replace-mode", "UPDATE_FOLDER").toUpperCase(Locale.ROOT);
+        String replaceMode = configManager.getConfig().getString("updater.replace-mode", "DIRECT").toUpperCase(Locale.ROOT);
         File currentJar;
         try {
             currentJar = new File(ACheckInPlugin.class.getProtectionDomain().getCodeSource().getLocation().toURI());

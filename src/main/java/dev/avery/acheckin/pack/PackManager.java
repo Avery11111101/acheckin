@@ -36,9 +36,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Pattern;
 
 public class PackManager {
     private static final DateTimeFormatter EXPIRE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC);
+    private static final Pattern VALID_PLAYER_NAME = Pattern.compile("^\\.?[a-zA-Z0-9_]{3,16}$");
+    private static final int PREVIEW_MAX_ITEMS = 45;
 
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
@@ -102,17 +105,32 @@ public class PackManager {
                 for (String entryId : entriesSec.getKeys(false)) {
                     ConfigurationSection eSec = entriesSec.getConfigurationSection(entryId);
                     if (eSec == null) continue;
-                    double weight = Math.max(0.0, eSec.getDouble("weight", 1.0));
-                    if (mode == PackMode.RANDOM && weight <= 0.0) continue;
+                    double rawWeight = eSec.getDouble("weight", 1.0);
+                    double weight = (Double.isFinite(rawWeight) && rawWeight > 0.0) ? rawWeight : 0.0;
                     String itemBase64 = eSec.getString("item-base64", "");
-                    Material mat = Material.matchMaterial(eSec.getString("material", "STONE"));
-                    if (mat == null) mat = Material.STONE;
+                    ItemStack restored = (itemBase64 != null && !itemBase64.isBlank())
+                            ? ItemSerializer.fromBase64(itemBase64)
+                            : null;
+                    boolean hasRestored = restored != null && !restored.getType().isAir();
+
+                    Material mat = eSec.contains("material")
+                            ? Material.matchMaterial(eSec.getString("material", ""))
+                            : null;
+                    if (mat == null || mat.isAir()) {
+                        mat = hasRestored ? restored.getType() : Material.STONE;
+                    }
                     int amount = Math.max(1, eSec.getInt("amount", 1));
-                    String name = eSec.getString("name", mat.name());
-                    List<String> lore = eSec.getStringList("lore");
+                    String name = eSec.contains("name")
+                            ? eSec.getString("name", mat.name())
+                            : (hasRestored ? ItemSerializer.getDisplayName(restored) : mat.name());
+                    List<String> lore = eSec.contains("lore")
+                            ? eSec.getStringList("lore")
+                            : (hasRestored ? extractLoreStrings(restored) : List.of());
                     List<String> cmds = eSec.getStringList("commands");
                     entries.add(new PackEntry(entryId, weight, mat, amount, name, lore, cmds, itemBase64));
-                    totalWeight += weight;
+                    if (weight > 0.0) {
+                        totalWeight += weight;
+                    }
                 }
             }
             packs.put(packId, new RandomPack(
@@ -129,12 +147,22 @@ public class PackManager {
     }
 
     /**
-     * 建立新禮包並立即寫入 packs.yml。
+     * 建立新禮包並立即寫入 packs.yml（繼承全域預設禮物盒外觀與效期）。
      */
     public RandomPack createPack(String packId) {
+        ConfigurationSection globalApp = configManager.getConfig().getConfigurationSection("gift-box.default-appearance");
+        String defaultMat = globalApp != null ? globalApp.getString("material", "PLAYER_HEAD") : "PLAYER_HEAD";
+        if (defaultMat == null || defaultMat.isBlank()) {
+            defaultMat = "PLAYER_HEAD";
+        }
+        String defaultSkull = globalApp != null ? globalApp.getString("skull-texture", "") : "";
+        int defaultCmd = globalApp != null ? globalApp.getInt("custom-model-data", 0) : 0;
+        String defaultItemModel = globalApp != null ? globalApp.getString("item-model", "") : "";
+        long defaultExpire = configManager.getDefaultGiftBoxExpireHours();
+
         RandomPack created = new RandomPack(
                 packId, "<gold><bold>" + packId + "</bold></gold>", PackMode.RANDOM,
-                24L, "CHEST", "", 0, "", "",
+                defaultExpire, defaultMat, defaultSkull, defaultCmd, defaultItemModel, "",
                 0.0, CurrencyType.VAULT, 0, 0,
                 new ArrayList<>(), 0.0
         );
@@ -152,43 +180,113 @@ public class PackManager {
     }
 
     /**
-     * 將 RandomPack 完整寫回 packs.yml 並更新快取。
+     * 清除指定禮包的禮物盒外觀覆寫，使其恢復繼承 config.yml 的全域預設外觀。
+     */
+    public void clearAppearanceOverride(String packId) {
+        RandomPack pack = packs.get(packId);
+        if (pack == null) return;
+        ConfigurationSection globalApp = configManager.getConfig().getConfigurationSection("gift-box.default-appearance");
+        String defaultMat = globalApp != null ? globalApp.getString("material", "PLAYER_HEAD") : "PLAYER_HEAD";
+        String defaultSkull = globalApp != null ? globalApp.getString("skull-texture", "") : "";
+        int defaultCmd = globalApp != null ? globalApp.getInt("custom-model-data", 0) : 0;
+        String defaultItemModel = globalApp != null ? globalApp.getString("item-model", "") : "";
+        savePack(new RandomPack(
+                pack.id(), pack.displayName(), pack.mode(), pack.expireHours(),
+                defaultMat, defaultSkull, defaultCmd, defaultItemModel, "",
+                pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(),
+                pack.entries(), pack.totalWeight()
+        ));
+    }
+
+    /**
+     * 清除指定禮包的禮物盒有效期限覆寫，使其恢復繼承 config.yml 的預設效期。
+     */
+    public void clearExpireOverride(String packId) {
+        RandomPack pack = packs.get(packId);
+        if (pack == null) return;
+        savePack(new RandomPack(
+                pack.id(), pack.displayName(), pack.mode(), configManager.getDefaultGiftBoxExpireHours(),
+                pack.appearanceMaterial(), pack.skullTexture(), pack.customModelData(), pack.itemModel(),
+                pack.appearanceItemBase64(), pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(),
+                pack.entries(), pack.totalWeight()
+        ));
+    }
+
+    /**
+     * 將 RandomPack 完整寫回 packs.yml 並更新快取（保留零權重項目與全域預設繼承）。
      */
     public void savePack(RandomPack pack) {
         var cfg = configManager.getPacksConfig();
+        RandomPack previousPack = packs.get(pack.id());
         String base = "packs." + pack.id();
         cfg.set(base, null);
         cfg.set(base + ".display-name", pack.displayName());
         cfg.set(base + ".mode", pack.mode().name());
-        cfg.set(base + ".expire-hours", pack.expireHours());
-        cfg.set(base + ".appearance.material", pack.appearanceMaterial());
-        cfg.set(base + ".appearance.skull-texture", pack.skullTexture());
-        cfg.set(base + ".appearance.custom-model-data", pack.customModelData());
-        cfg.set(base + ".appearance.item-model", pack.itemModel());
+
+        long defaultExpire = configManager.getDefaultGiftBoxExpireHours();
+        if (pack.expireHours() != defaultExpire) {
+            cfg.set(base + ".expire-hours", pack.expireHours());
+        }
+
+        ConfigurationSection globalApp = configManager.getConfig().getConfigurationSection("gift-box.default-appearance");
+        String globalMat = globalApp != null ? globalApp.getString("material", "PLAYER_HEAD") : "PLAYER_HEAD";
+        String globalSkull = globalApp != null ? globalApp.getString("skull-texture", "") : "";
+        int globalCmd = globalApp != null ? globalApp.getInt("custom-model-data", 0) : 0;
+        String globalItemModel = globalApp != null ? globalApp.getString("item-model", "") : "";
+
+        if (pack.appearanceMaterial() != null && !pack.appearanceMaterial().isBlank()
+                && !pack.appearanceMaterial().equalsIgnoreCase(globalMat)) {
+            cfg.set(base + ".appearance.material", pack.appearanceMaterial());
+        }
+        if (pack.skullTexture() != null && !pack.skullTexture().isBlank()
+                && !pack.skullTexture().equals(globalSkull)) {
+            cfg.set(base + ".appearance.skull-texture", pack.skullTexture());
+        }
+        if (pack.customModelData() != globalCmd) {
+            cfg.set(base + ".appearance.custom-model-data", pack.customModelData());
+        }
+        if (pack.itemModel() != null && !pack.itemModel().isBlank()
+                && !pack.itemModel().equals(globalItemModel)) {
+            cfg.set(base + ".appearance.item-model", pack.itemModel());
+        }
         if (pack.appearanceItemBase64() != null && !pack.appearanceItemBase64().isBlank()) {
             cfg.set(base + ".appearance.item-base64", pack.appearanceItemBase64());
         }
-        cfg.set(base + ".shop.price", pack.price());
-        cfg.set(base + ".shop.currency", pack.currency().name());
-        cfg.set(base + ".shop.daily-limit", pack.dailyLimit());
-        cfg.set(base + ".shop.total-limit", pack.totalLimit());
+
+        if (pack.price() > 0.0 || pack.dailyLimit() > 0 || pack.totalLimit() > 0
+                || (pack.currency() != null && pack.currency() != CurrencyType.VAULT)) {
+            cfg.set(base + ".shop.price", pack.price());
+            cfg.set(base + ".shop.currency", (pack.currency() != null ? pack.currency() : CurrencyType.VAULT).name());
+            cfg.set(base + ".shop.daily-limit", pack.dailyLimit());
+            cfg.set(base + ".shop.total-limit", pack.totalLimit());
+        }
 
         double totalWeight = 0.0;
+        List<PackEntry> normalizedEntries = new ArrayList<>(pack.entries().size());
         for (PackEntry entry : pack.entries()) {
-            String eBase = base + ".entries." + entry.id();
-            cfg.set(eBase + ".weight", entry.weight());
-            cfg.set(eBase + ".amount", entry.amount());
-            if (entry.serializedItem() != null && !entry.serializedItem().isBlank()) {
-                cfg.set(eBase + ".item-base64", entry.serializedItem());
+            PackEntry normalized = normalizeEntryForSave(entry, previousPack);
+            normalizedEntries.add(normalized);
+
+            String eBase = base + ".entries." + normalized.id();
+            cfg.set(eBase + ".weight", normalized.weight());
+            cfg.set(eBase + ".amount", normalized.amount());
+            cfg.set(eBase + ".material", normalized.material().name());
+            if (normalized.serializedItem() != null && !normalized.serializedItem().isBlank()) {
+                cfg.set(eBase + ".item-base64", normalized.serializedItem());
             } else {
-                cfg.set(eBase + ".material", entry.material().name());
-                cfg.set(eBase + ".name", entry.displayName());
-                cfg.set(eBase + ".lore", entry.lore());
+                if (normalized.hasCustomDisplayName()) {
+                    cfg.set(eBase + ".name", normalized.displayName());
+                }
+                if (normalized.lore() != null && !normalized.lore().isEmpty()) {
+                    cfg.set(eBase + ".lore", normalized.lore());
+                }
             }
-            if (entry.commands() != null && !entry.commands().isEmpty()) {
-                cfg.set(eBase + ".commands", entry.commands());
+            if (normalized.commands() != null && !normalized.commands().isEmpty()) {
+                cfg.set(eBase + ".commands", normalized.commands());
             }
-            totalWeight += entry.weight();
+            if (Double.isFinite(normalized.weight()) && normalized.weight() > 0.0) {
+                totalWeight += normalized.weight();
+            }
         }
         configManager.savePacksConfig();
         packs.put(pack.id(), new RandomPack(
@@ -196,8 +294,83 @@ public class PackManager {
                 pack.appearanceMaterial(), pack.skullTexture(), pack.customModelData(), pack.itemModel(),
                 pack.appearanceItemBase64(),
                 pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(),
-                List.copyOf(pack.entries()), totalWeight
+                List.copyOf(normalizedEntries), totalWeight
         ));
+    }
+
+    private PackEntry normalizeEntryForSave(PackEntry entry, RandomPack previousPack) {
+        double safeWeight = (Double.isFinite(entry.weight()) && entry.weight() > 0.0) ? entry.weight() : 0.0;
+        if (entry.serializedItem() == null || entry.serializedItem().isBlank()) {
+            return new PackEntry(entry.id(), safeWeight, entry.material(), entry.amount(),
+                    entry.displayName(), entry.lore(), entry.commands(), "");
+        }
+        ItemStack restored = ItemSerializer.fromBase64(entry.serializedItem());
+        if (restored == null || restored.getType().isAir()) {
+            return new PackEntry(entry.id(), safeWeight, entry.material(), entry.amount(),
+                    entry.displayName(), entry.lore(), entry.commands(), entry.serializedItem());
+        }
+
+        List<String> restoredLore = extractLoreStrings(restored);
+        List<String> incomingLore = entry.lore() != null ? entry.lore() : List.of();
+        PackEntry prevEntry = findEntryById(previousPack, entry.id());
+        boolean loreExplicitlyCleared = incomingLore.isEmpty() && prevEntry != null && !prevEntry.lore().isEmpty();
+
+        String updatedBase64 = entry.serializedItem();
+        List<String> effectiveLore = restoredLore;
+        if (!incomingLore.isEmpty() && !incomingLore.equals(restoredLore)) {
+            ItemMeta meta = restored.getItemMeta();
+            if (meta != null) {
+                List<Component> loreComps = new ArrayList<>(incomingLore.size());
+                for (String line : incomingLore) {
+                    loreComps.add(miniMessage.deserialize(line).decoration(TextDecoration.ITALIC, false));
+                }
+                meta.lore(loreComps);
+                restored.setItemMeta(meta);
+                String reencoded = ItemSerializer.toBase64(restored);
+                if (reencoded != null) {
+                    updatedBase64 = reencoded;
+                }
+            }
+            effectiveLore = incomingLore;
+        } else if (loreExplicitlyCleared && !restoredLore.isEmpty()) {
+            ItemMeta meta = restored.getItemMeta();
+            if (meta != null) {
+                meta.lore(null);
+                restored.setItemMeta(meta);
+                String reencoded = ItemSerializer.toBase64(restored);
+                if (reencoded != null) {
+                    updatedBase64 = reencoded;
+                }
+            }
+            effectiveLore = List.of();
+        }
+
+        return new PackEntry(
+                entry.id(), safeWeight, restored.getType(), entry.amount(),
+                ItemSerializer.getDisplayName(restored), effectiveLore, entry.commands(), updatedBase64
+        );
+    }
+
+    private PackEntry findEntryById(RandomPack pack, String entryId) {
+        if (pack == null || entryId == null) return null;
+        for (PackEntry e : pack.entries()) {
+            if (entryId.equals(e.id())) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    private List<String> extractLoreStrings(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return List.of();
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null || !meta.hasLore() || meta.lore() == null) return List.of();
+        List<Component> comps = meta.lore();
+        List<String> lines = new ArrayList<>(comps.size());
+        for (Component c : comps) {
+            lines.add(miniMessage.serialize(c));
+        }
+        return lines;
     }
 
     private String getStringOrFallback(ConfigurationSection primary, ConfigurationSection fallback, String key, String def) {
@@ -224,7 +397,11 @@ public class PackManager {
     }
 
     public void openPreview(Player player, String packId, String boxUuid) {
-        if (!player.hasPermission("acheckin.use")) {
+        boolean isGiftBoxPreview = boxUuid != null && !boxUuid.isBlank();
+        boolean hasPerm = isGiftBoxPreview
+                ? (player.hasPermission("acheckin.use") || player.hasPermission("acheckin.admin"))
+                : (player.hasPermission("acheckin.preview") || player.hasPermission("acheckin.admin"));
+        if (!hasPerm) {
             messageManager.send(player, "admin.no-permission");
             return;
         }
@@ -234,14 +411,29 @@ public class PackManager {
             return;
         }
 
-        int rows = Math.max(2, Math.min(6, (int) Math.ceil((pack.entries().size() + 9) / 9.0)));
+        boolean hasValidEntries = !pack.entries().isEmpty()
+                && (pack.mode() == PackMode.ALL || pack.entries().stream().anyMatch(e -> e.weight() > 0.0));
+        if (!hasValidEntries) {
+            messageManager.send(
+                    player,
+                    "pack.empty",
+                    Map.of(),
+                    Map.of("%pack%", miniMessage.deserialize(pack.displayName()))
+            );
+            return;
+        }
+
+        int rows = Math.max(2, Math.min(6, (int) Math.ceil((Math.min(pack.entries().size(), PREVIEW_MAX_ITEMS) + 9) / 9.0)));
         int size = rows * 9;
-        boolean canOpen = boxUuid != null && !boxUuid.isBlank();
-        int openSlot = canOpen ? size - 6 : -1;
-        int closeSlot = canOpen ? size - 4 : size - 5;
+        int openSlot = isGiftBoxPreview ? size - 6 : -1;
+        int closeSlot = isGiftBoxPreview ? size - 4 : size - 5;
 
         PackPreviewHolder holder = new PackPreviewHolder(packId, boxUuid, openSlot, closeSlot);
-        Component title = messageManager.get("pack.preview-title", Map.of("%pack%", pack.displayName()));
+        Component title = messageManager.get(
+                "pack.preview-title",
+                Map.of(),
+                Map.of("%pack%", miniMessage.deserialize(pack.displayName()))
+        );
         Inventory inv = Bukkit.createInventory(holder, size, title);
         holder.setInventory(inv);
 
@@ -269,29 +461,89 @@ public class PackManager {
             inv.setItem(slot++, item);
         }
 
-        if (canOpen) {
+        if (isGiftBoxPreview) {
             ItemStack openBtn = new ItemStack(Material.LIME_CONCRETE);
             ItemMeta openMeta = openBtn.getItemMeta();
-            openMeta.displayName(messageManager.get("pack.preview-open", Map.of()).decoration(TextDecoration.ITALIC, false));
-            openMeta.lore(List.of(messageManager.get("pack.preview-open-lore", Map.of()).decoration(TextDecoration.ITALIC, false)));
-            openBtn.setItemMeta(openMeta);
+            if (openMeta != null) {
+                openMeta.displayName(messageManager.get("pack.preview-open", Map.of()).decoration(TextDecoration.ITALIC, false));
+                openMeta.lore(List.of(messageManager.get("pack.preview-open-lore", Map.of()).decoration(TextDecoration.ITALIC, false)));
+                openBtn.setItemMeta(openMeta);
+            }
             inv.setItem(openSlot, openBtn);
         }
 
         ItemStack closeBtn = new ItemStack(Material.BARRIER);
         ItemMeta closeMeta = closeBtn.getItemMeta();
-        closeMeta.displayName(messageManager.get("pack.preview-close", Map.of()).decoration(TextDecoration.ITALIC, false));
-        closeBtn.setItemMeta(closeMeta);
+        if (closeMeta != null) {
+            closeMeta.displayName(messageManager.get("pack.preview-close", Map.of()).decoration(TextDecoration.ITALIC, false));
+            closeBtn.setItemMeta(closeMeta);
+        }
         inv.setItem(closeSlot, closeBtn);
+
+        if (pack.entries().size() > PREVIEW_MAX_ITEMS) {
+            ItemStack notice = new ItemStack(Material.PAPER);
+            ItemMeta noticeMeta = notice.getItemMeta();
+            if (noticeMeta != null) {
+                noticeMeta.displayName(messageManager.get("pack.preview-truncated", Map.of())
+                        .decoration(TextDecoration.ITALIC, false));
+                noticeMeta.lore(List.of(messageManager.get("pack.preview-truncated-lore", Map.of(
+                        "%shown%", String.valueOf(PREVIEW_MAX_ITEMS),
+                        "%total%", String.valueOf(pack.entries().size())
+                )).decoration(TextDecoration.ITALIC, false)));
+                notice.setItemMeta(noticeMeta);
+            }
+            inv.setItem(size - 1, notice);
+        }
 
         player.openInventory(inv);
     }
 
+    /**
+     * 依權重隨機抽取單一有效獎勵項目（明確跳過 weight <= 0 的項目）。
+     */
+    public PackEntry rollEntry(RandomPack pack) {
+        if (pack == null || pack.entries().isEmpty()) {
+            return null;
+        }
+        List<PackEntry> validEntries = new ArrayList<>();
+        double effectiveTotal = 0.0;
+        for (PackEntry entry : pack.entries()) {
+            if (Double.isFinite(entry.weight()) && entry.weight() > 0.0) {
+                validEntries.add(entry);
+                effectiveTotal += entry.weight();
+            }
+        }
+        if (validEntries.isEmpty() || effectiveTotal <= 0.0) {
+            return null;
+        }
+        double roll = ThreadLocalRandom.current().nextDouble() * effectiveTotal;
+        double cumulative = 0.0;
+        for (PackEntry entry : validEntries) {
+            cumulative += entry.weight();
+            if (roll < cumulative) {
+                return entry;
+            }
+        }
+        return validEntries.get(validEntries.size() - 1);
+    }
+
     public void openPackDirect(Player player, String packId, boolean isGiftBox) {
+        openPackDirect(player, packId, isGiftBox, 0, 0);
+    }
+
+    public void openPackDirect(Player player, String packId, boolean isGiftBox, int streak, int totalDays) {
         RandomPack pack = packs.get(packId);
-        if (pack == null || pack.entries().isEmpty()
-                || (pack.mode() == PackMode.RANDOM && pack.totalWeight() <= 0)) {
+        if (pack == null) {
             messageManager.send(player, "pack.not-found", Map.of("%pack%", packId));
+            return;
+        }
+        if (pack.entries().isEmpty()) {
+            messageManager.send(
+                    player,
+                    "pack.empty",
+                    Map.of(),
+                    Map.of("%pack%", miniMessage.deserialize(pack.displayName()))
+            );
             return;
         }
 
@@ -303,29 +555,30 @@ public class PackManager {
             List<Component> componentLabels = new ArrayList<>();
             List<String> labels = new ArrayList<>();
             for (PackEntry entry : pack.entries()) {
-                grantEntry(player, entry);
+                grantEntry(player, entry, streak, totalDays);
                 componentLabels.add(entry.resolveDisplayComponent(miniMessage));
                 labels.add(entry.resolveDisplayLabel(miniMessage));
             }
+            String sep = messageManager.isZh() ? "、" : ", ";
             rewardComponent = Component.join(
-                    JoinConfiguration.separator(miniMessage.deserialize("<gray>、</gray>")),
+                    JoinConfiguration.separator(miniMessage.deserialize("<gray>" + sep + "</gray>")),
                     componentLabels
             );
-            rewardLabel = String.join("<gray>、</gray>", labels);
+            rewardLabel = String.join("<gray>" + sep + "</gray>", labels);
             fallbackId = packId;
         } else {
             // 隨機抽取模式：依權重加權隨機抽取一項獎勵
-            double roll = ThreadLocalRandom.current().nextDouble() * pack.totalWeight();
-            double cumulative = 0.0;
-            PackEntry chosen = pack.entries().get(pack.entries().size() - 1);
-            for (PackEntry entry : pack.entries()) {
-                cumulative += entry.weight();
-                if (roll <= cumulative) {
-                    chosen = entry;
-                    break;
-                }
+            PackEntry chosen = rollEntry(pack);
+            if (chosen == null) {
+                messageManager.send(
+                        player,
+                        "pack.empty",
+                        Map.of(),
+                        Map.of("%pack%", miniMessage.deserialize(pack.displayName()))
+                );
+                return;
             }
-            grantEntry(player, chosen);
+            grantEntry(player, chosen, streak, totalDays);
             rewardComponent = chosen.resolveDisplayComponent(miniMessage);
             rewardLabel = chosen.resolveDisplayLabel(miniMessage);
             fallbackId = chosen.id();
@@ -335,8 +588,11 @@ public class PackManager {
         messageManager.send(
                 player,
                 "pack.opened",
-                Map.of("%pack%", pack.displayName()),
-                Map.of("%reward%", rewardComponent)
+                Map.of(),
+                Map.of(
+                        "%pack%", miniMessage.deserialize(pack.displayName()),
+                        "%reward%", rewardComponent
+                )
         );
 
         String eventKey = isGiftBox ? "gift-box-open" : "pack-open";
@@ -355,12 +611,10 @@ public class PackManager {
         );
     }
 
-    private static final java.util.regex.Pattern VALID_PLAYER_NAME = java.util.regex.Pattern.compile("^[a-zA-Z0-9_]{3,16}$");
-
     /**
      * 發放單一禮包項目給玩家（無指令則給物品，有指令則以控制台執行）。
      */
-    private void grantEntry(Player player, PackEntry entry) {
+    private void grantEntry(Player player, PackEntry entry, int streak, int totalDays) {
         if (entry.commands().isEmpty()) {
             giveItemSafe(player, entry.buildItemStack(miniMessage));
             return;
@@ -370,8 +624,19 @@ public class PackManager {
             return;
         }
         for (String cmd : entry.commands()) {
-            String parsed = cmd.replace("%player%", player.getName());
-            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
+            if (cmd == null) continue;
+            String parsed = cmd.trim();
+            if (parsed.startsWith("/")) {
+                parsed = parsed.substring(1).trim();
+            }
+            if (parsed.isEmpty()) continue;
+            parsed = parsed.replace("%player%", player.getName())
+                    .replace("%streak%", String.valueOf(streak))
+                    .replace("%total%", String.valueOf(totalDays));
+            boolean ok = Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
+            if (!ok) {
+                plugin.getLogger().warning("Pack entry '" + entry.id() + "' command returned false: " + parsed);
+            }
         }
     }
 
@@ -384,28 +649,41 @@ public class PackManager {
             item = ItemSerializer.fromBase64(pack.appearanceItemBase64());
         }
         if (item == null || item.getType().isAir()) {
-            Material mat = Material.matchMaterial(pack.appearanceMaterial());
-            if (mat == null) mat = Material.CHEST;
+            Material mat = pack.appearanceMaterial() != null ? Material.matchMaterial(pack.appearanceMaterial()) : null;
+            if (mat == null || mat.isAir()) {
+                plugin.getLogger().warning("Invalid or AIR gift-box material '" + pack.appearanceMaterial()
+                        + "' for pack '" + packId + "', falling back to CHEST.");
+                mat = Material.CHEST;
+            }
             item = new ItemStack(mat);
             ItemMeta baseMeta = item.getItemMeta();
-            if (mat == Material.PLAYER_HEAD && baseMeta instanceof SkullMeta skullMeta && !pack.skullTexture().isEmpty()) {
-                PlayerProfile profile = Bukkit.createProfile(UUID.randomUUID());
-                profile.setProperty(new ProfileProperty("textures", pack.skullTexture()));
-                skullMeta.setPlayerProfile(profile);
-            }
-            if (pack.customModelData() > 0) {
-                baseMeta.setCustomModelData(pack.customModelData());
-            }
-            if (!pack.itemModel().isEmpty()) {
-                NamespacedKey modelKey = NamespacedKey.fromString(pack.itemModel());
-                if (modelKey != null) {
-                    baseMeta.setItemModel(modelKey);
+            if (baseMeta != null) {
+                if (mat == Material.PLAYER_HEAD && baseMeta instanceof SkullMeta skullMeta
+                        && pack.skullTexture() != null && !pack.skullTexture().isEmpty()) {
+                    PlayerProfile profile = Bukkit.createProfile(UUID.randomUUID());
+                    profile.setProperty(new ProfileProperty("textures", pack.skullTexture()));
+                    skullMeta.setPlayerProfile(profile);
                 }
+                if (pack.customModelData() > 0) {
+                    baseMeta.setCustomModelData(pack.customModelData());
+                }
+                if (pack.itemModel() != null && !pack.itemModel().isEmpty()) {
+                    NamespacedKey modelKey = NamespacedKey.fromString(pack.itemModel());
+                    if (modelKey != null) {
+                        baseMeta.setItemModel(modelKey);
+                    }
+                }
+                item.setItemMeta(baseMeta);
             }
-            item.setItemMeta(baseMeta);
         }
         item.setAmount(1);
         ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            plugin.getLogger().warning("Gift-box ItemMeta was null for pack '" + packId + "', falling back to CHEST.");
+            item = new ItemStack(Material.CHEST);
+            meta = item.getItemMeta();
+            if (meta == null) return null;
+        }
 
         meta.displayName(miniMessage.deserialize(pack.displayName()).decoration(TextDecoration.ITALIC, false));
 
@@ -414,7 +692,11 @@ public class PackManager {
                 : 0L;
 
         List<Component> lore = new ArrayList<>();
-        lore.add(messageManager.get("giftbox.lore-pack", Map.of("%pack%", pack.displayName())).decoration(TextDecoration.ITALIC, false));
+        lore.add(messageManager.get(
+                "giftbox.lore-pack",
+                Map.of(),
+                Map.of("%pack%", miniMessage.deserialize(pack.displayName()))
+        ).decoration(TextDecoration.ITALIC, false));
         if (expireAt > 0) {
             String formatted = EXPIRE_FORMAT.format(Instant.ofEpochMilli(expireAt));
             lore.add(messageManager.get("giftbox.lore-expire", Map.of("%expire%", formatted)).decoration(TextDecoration.ITALIC, false));
@@ -442,6 +724,7 @@ public class PackManager {
     }
 
     public String getGiftBoxPackId(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return null;
         return item.getItemMeta().getPersistentDataContainer().get(keyPackId, PersistentDataType.STRING);
     }
 
@@ -451,14 +734,20 @@ public class PackManager {
     }
 
     public boolean isGiftBoxExpired(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return false;
         Long expireAt = item.getItemMeta().getPersistentDataContainer().get(keyExpireAt, PersistentDataType.LONG);
         return expireAt != null && expireAt > 0 && System.currentTimeMillis() > expireAt;
     }
 
     public void giveItemSafe(Player player, ItemStack item) {
+        if (item == null || item.getType().isAir()) return;
         Map<Integer, ItemStack> leftovers = player.getInventory().addItem(item);
-        for (ItemStack leftover : leftovers.values()) {
-            player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+        if (!leftovers.isEmpty()) {
+            for (ItemStack leftover : leftovers.values()) {
+                player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+            }
+            player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.7f, 0.8f);
+            messageManager.send(player, "pack.inventory-full-dropped");
         }
     }
 }

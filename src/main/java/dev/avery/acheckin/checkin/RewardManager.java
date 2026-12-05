@@ -12,15 +12,17 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
  * 簽到獎勵發放引擎（含每日基礎、連續里程碑、累積里程碑與節日特殊簽到）。
  */
 public class RewardManager {
-    private static final Pattern VALID_PLAYER_NAME = Pattern.compile("^[a-zA-Z0-9_]{3,16}$");
+    private static final Pattern VALID_PLAYER_NAME = Pattern.compile("^[a-zA-Z0-9_.*-]{1,32}$");
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
     private final MessageManager messageManager;
@@ -62,17 +64,26 @@ public class RewardManager {
     }
 
     private void grantHolidayRewards(Player player, int streak, int totalDays) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
         List<HolidayEvent> activeHolidays = holidayManager.getActiveHolidays(today);
         if (activeHolidays.isEmpty()) return;
 
+        UUID uuid = player.getUniqueId();
+        String playerName = player.getName();
         for (HolidayEvent holiday : activeHolidays) {
             String cycleKey = holiday.resolveCycleKey(today);
-            databaseManager.claimHolidayIfAbsent(player.getUniqueId(), holiday.id(), cycleKey)
+            databaseManager.claimHolidayIfAbsent(uuid, holiday.id(), cycleKey)
                     .thenAccept(claimedNow -> {
                         if (!Boolean.TRUE.equals(claimedNow)) return;
+                        if (!plugin.isEnabled()) {
+                            rollbackHoliday(uuid, playerName, holiday.id(), cycleKey);
+                            return;
+                        }
                         Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
-                            if (!player.isOnline()) return;
+                            if (!player.isOnline() || !plugin.isEnabled()) {
+                                rollbackHoliday(uuid, playerName, holiday.id(), cycleKey);
+                                return;
+                            }
                             messageManager.send(player, "checkin.holiday-bonus", Map.of("%holiday%", holiday.displayName()));
                             deliverRewardBundle(
                                     player,
@@ -86,10 +97,20 @@ public class RewardManager {
                         });
                     })
                     .exceptionally(ex -> {
-                        plugin.getLogger().warning("Skipped holiday reward for " + player.getName() + " due to DB error: " + ex.getMessage());
+                        plugin.getLogger().warning("Skipped holiday reward for " + playerName + " due to DB error: " + ex.getMessage());
                         return null;
                     });
         }
+    }
+
+    private void rollbackHoliday(UUID uuid, String playerName, String holidayId, String cycleKey) {
+        databaseManager.rollbackHolidayClaim(uuid, holidayId, cycleKey).whenComplete((v, rbEx) -> {
+            if (rbEx != null) {
+                plugin.getLogger().severe("Failed to rollback holiday claim (" + holidayId + ") for offline player " + playerName + " (" + uuid + "): " + rbEx.getMessage());
+            } else {
+                plugin.getLogger().info("Rolled back holiday claim (" + holidayId + ") for offline player " + playerName + " (" + uuid + ").");
+            }
+        });
     }
 
     private void executeRewardSection(Player player, ConfigurationSection sec, int streak, int totalDays) {
@@ -107,14 +128,27 @@ public class RewardManager {
     private void deliverRewardBundle(Player player, List<String> commands, List<String> itemsBase64,
                                      List<String> packs, List<String> giftBoxes, int streak, int totalDays) {
         if (!commands.isEmpty()) {
-            if (!VALID_PLAYER_NAME.matcher(player.getName()).matches()) {
-                plugin.getLogger().warning("Blocked reward console commands for invalid player name: " + player.getName());
+            String playerName = player.getName();
+            if (!VALID_PLAYER_NAME.matcher(playerName).matches()) {
+                plugin.getLogger().warning("Blocked reward console commands for invalid player name: " + playerName);
             } else {
                 for (String cmd : commands) {
-                    String parsed = cmd.replace("%player%", player.getName())
+                    if (cmd == null) continue;
+                    String parsed = cmd.replace("%player%", playerName)
                             .replace("%streak%", String.valueOf(streak))
-                            .replace("%total%", String.valueOf(totalDays));
-                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
+                            .replace("%total%", String.valueOf(totalDays))
+                            .trim();
+                    while (parsed.startsWith("/")) {
+                        parsed = parsed.substring(1).trim();
+                    }
+                    if (parsed.isEmpty() || parsed.indexOf('\n') >= 0 || parsed.indexOf('\r') >= 0) {
+                        plugin.getLogger().warning("Skipped invalid or empty reward console command for " + playerName);
+                        continue;
+                    }
+                    boolean dispatched = Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
+                    if (!dispatched) {
+                        plugin.getLogger().warning("Reward console command returned false for " + playerName + ": " + parsed);
+                    }
                 }
             }
         }

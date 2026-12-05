@@ -9,6 +9,7 @@ import dev.avery.acheckin.economy.EconomyService;
 import dev.avery.acheckin.gui.ChatPromptManager;
 import dev.avery.acheckin.gui.admin.AdminGuiListener;
 import dev.avery.acheckin.gui.admin.AdminPanelCoordinator;
+import dev.avery.acheckin.gui.calendar.CheckInCalendarMenu;
 import dev.avery.acheckin.gui.shop.PackShopMenu;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.listener.PlayerListener;
@@ -24,6 +25,8 @@ import java.util.List;
 
 public class ACheckInPlugin extends JavaPlugin {
     private DatabaseManager databaseManager;
+    private DiscordWebhookService webhookService;
+    private GitHubUpdater updater;
 
     @Override
     public void onEnable() {
@@ -39,35 +42,41 @@ public class ACheckInPlugin extends JavaPlugin {
             return;
         }
 
-        DiscordWebhookService webhookService = new DiscordWebhookService(this, configManager, messageManager);
+        webhookService = new DiscordWebhookService(this, configManager, messageManager);
         EconomyService economyService = new EconomyService(this);
         PackManager packManager = new PackManager(this, configManager, messageManager, webhookService);
-        HolidayManager holidayManager = new HolidayManager(configManager);
+        HolidayManager holidayManager = new HolidayManager(this, configManager);
         RewardManager rewardManager = new RewardManager(this, configManager, messageManager, packManager, databaseManager, holidayManager);
         CheckInManager checkInManager = new CheckInManager(this, configManager, messageManager, databaseManager, rewardManager, webhookService);
-        GitHubUpdater updater = new GitHubUpdater(this, configManager);
+        updater = new GitHubUpdater(this, configManager);
 
         ChatPromptManager promptManager = new ChatPromptManager(this, messageManager);
         AdminPanelCoordinator adminPanel = new AdminPanelCoordinator(
                 configManager, messageManager, packManager, holidayManager, economyService, promptManager
         );
+        adminPanel.setCheckInManager(checkInManager);
         PackShopMenu packShopMenu = new PackShopMenu(
                 this, configManager, messageManager, packManager, economyService, databaseManager
+        );
+        CheckInCalendarMenu calendarMenu = new CheckInCalendarMenu(
+                this, configManager, messageManager, databaseManager, checkInManager, holidayManager, packManager, packShopMenu
         );
 
         var pm = getServer().getPluginManager();
         pm.registerEvents(
-                new PlayerListener(this, configManager, messageManager, databaseManager, checkInManager, packManager, updater),
+                new PlayerListener(this, configManager, messageManager, databaseManager, checkInManager, packManager, holidayManager, updater),
                 this
         );
         pm.registerEvents(promptManager, this);
         pm.registerEvents(new AdminGuiListener(adminPanel), this);
         pm.registerEvents(packShopMenu, this);
+        pm.registerEvents(calendarMenu, this);
 
         ACheckInCommand command = new ACheckInCommand(
                 this, configManager, messageManager, databaseManager, checkInManager,
                 packManager, updater, holidayManager, economyService, adminPanel, packShopMenu
         );
+        command.setCalendarOpener(calendarMenu::open);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, commands ->
                 commands.registrar().register(command.build().build(), "Daily check-in main command", List.of("checkin"))
         );
@@ -77,8 +86,26 @@ public class ACheckInPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (updater != null) {
+            try {
+                updater.close();
+            } catch (Exception e) {
+                getLogger().warning("Failed to close GitHubUpdater: " + e.getMessage());
+            }
+        }
+        if (webhookService != null) {
+            try {
+                webhookService.close();
+            } catch (Exception e) {
+                getLogger().warning("Failed to close DiscordWebhookService: " + e.getMessage());
+            }
+        }
         if (databaseManager != null) {
-            databaseManager.close();
+            try {
+                databaseManager.close();
+            } catch (Exception e) {
+                getLogger().warning("Failed to close DatabaseManager: " + e.getMessage());
+            }
         }
     }
 }

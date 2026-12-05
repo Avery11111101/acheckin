@@ -2,12 +2,12 @@ package dev.avery.acheckin.gui.admin;
 
 import dev.avery.acheckin.economy.CurrencyType;
 import dev.avery.acheckin.gui.GuiUtils;
+import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.ItemSerializer;
 import dev.avery.acheckin.pack.PackEntry;
 import dev.avery.acheckin.pack.PackMode;
 import dev.avery.acheckin.pack.RandomPack;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -19,13 +19,18 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
- * 禮包與獎勵箱管理面板（列表、設定、無損 NBT 內容物與權重編輯箱）。
+ * 禮包與獎勵箱管理面板（列表、設定、預覽模擬、無損 NBT 內容物排序與權重編輯箱）。
  */
 public class AdminPackMenu {
+    private static final int PAGE_SIZE = 45;
+    private static final Pattern SAFE_ID = Pattern.compile("^[a-zA-Z0-9_-]+$");
     private final AdminPanelCoordinator coordinator;
 
     public AdminPackMenu(AdminPanelCoordinator coordinator) {
@@ -33,138 +38,153 @@ public class AdminPackMenu {
     }
 
     public void openList(Player player, int page) {
-        AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.PACK_LIST, "", "", page, AdminGuiHolder.ContentEditMode.WEIGHT);
-        Inventory inv = Bukkit.createInventory(holder, 54, GuiUtils.MM.deserialize("<gold><bold>禮包與獎勵箱列表</bold></gold>"));
+        MessageManager mm = coordinator.getMessageManager();
+        List<RandomPack> all = new ArrayList<>(coordinator.getPackManager().getAllPacks());
+        int totalPages = Math.max(1, (int) Math.ceil(all.size() / (double) PAGE_SIZE));
+        int safePage = Math.max(0, Math.min(page, totalPages - 1));
+
+        AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.PACK_LIST, "", "", safePage,
+                AdminGuiHolder.ContentEditMode.WEIGHT, safePage, "");
+        Inventory inv = Bukkit.createInventory(holder, 54, mm.get("admin-gui.pack-list-title"));
         holder.setInventory(inv);
 
-        List<RandomPack> all = new ArrayList<>(coordinator.getPackManager().getAllPacks());
-        int pageSize = 45;
-        int start = page * pageSize;
-        for (int i = 0; i < pageSize && start + i < all.size(); i++) {
+        boolean isZh = mm.isZh();
+        int start = safePage * PAGE_SIZE;
+        for (int i = 0; i < PAGE_SIZE && start + i < all.size(); i++) {
             RandomPack pack = all.get(start + i);
             String priceText = pack.price() > 0
-                    ? coordinator.getEconomyService().formatPrice(pack.currency(), pack.price())
-                    : "<dark_gray>未上架</dark_gray>";
-            inv.setItem(i, GuiUtils.button(
-                    Material.CHEST,
-                    "<gold><bold>" + pack.id() + "</bold></gold>",
-                    List.of(
-                            "<gray>顯示名稱：" + pack.displayName(),
-                            "<gray>發放模式：<aqua>" + pack.mode().getLabel(true) + "</aqua>",
-                            "<gray>獎勵項目：<white>" + pack.entries().size() + "</white> 項（總權重：<white>" + String.format("%.1f", pack.totalWeight()) + "</white>）",
-                            "<gray>商店售價：<yellow>" + priceText + "</yellow>",
-                            "",
-                            "<green>點擊編輯此禮包</green>"
-                    )
-            ));
+                    ? coordinator.getEconomyService().formatPrice(pack.currency(), pack.price(), isZh)
+                    : mm.getPlain("admin-gui.pack-not-listed", Map.of());
+            Component title = mm.get("admin-gui.pack-list-item-name", Map.of("%id%", pack.id()));
+            List<Component> lore = GuiUtils.parseLoreList(mm, "admin-gui.pack-list-item-lore", Map.of(
+                    "%mode%", pack.mode().getLabel(isZh),
+                    "%entries%", String.valueOf(pack.entries().size()),
+                    "%weight%", GuiUtils.formatWeight(pack.totalWeight()),
+                    "%price%", priceText
+            ), Map.of("%display%", GuiUtils.safeUserComponent(pack.displayName())));
+            inv.setItem(i, GuiUtils.button(GuiUtils.buildPackIcon(pack), title, lore));
         }
 
         GuiUtils.fillRow(inv, 45, Material.GRAY_STAINED_GLASS_PANE);
-        if (page > 0) inv.setItem(45, GuiUtils.button(Material.ARROW, "<yellow>上一頁</yellow>", List.of()));
-        inv.setItem(48, GuiUtils.button(Material.OAK_DOOR, "<yellow>返回主面板</yellow>", List.of()));
-        inv.setItem(50, GuiUtils.button(Material.EMERALD, "<green><bold>+ 建立新禮包</bold></green>", List.of("<gray>點擊後於聊天室輸入新禮包 ID")));
-        if (start + pageSize < all.size()) inv.setItem(53, GuiUtils.button(Material.ARROW, "<yellow>下一頁</yellow>", List.of()));
+        if (safePage > 0) {
+            inv.setItem(45, GuiUtils.button(Material.ARROW, mm.get("admin-gui.prev-page"), List.of()));
+        }
+        inv.setItem(47, GuiUtils.button(Material.OAK_DOOR, mm.get("admin-gui.back-main"), List.of()));
+        inv.setItem(49, GuiUtils.langButton(mm, Material.PAPER,
+                "admin-gui.page-info", Map.of("%page%", String.valueOf(safePage + 1), "%total%", String.valueOf(totalPages)),
+                "admin-gui.page-info-lore", Map.of("%count%", String.valueOf(all.size()))));
+        inv.setItem(51, GuiUtils.langButton(mm, Material.EMERALD,
+                "admin-gui.pack-create-name", Map.of(),
+                "admin-gui.pack-create-lore", Map.of()));
+        if (start + PAGE_SIZE < all.size()) {
+            inv.setItem(53, GuiUtils.button(Material.ARROW, mm.get("admin-gui.next-page"), List.of()));
+        }
         player.openInventory(inv);
     }
 
     public void openEdit(Player player, String packId) {
+        openEdit(player, packId, 0);
+    }
+
+    public void openEdit(Player player, String packId, int returnListPage) {
+        MessageManager mm = coordinator.getMessageManager();
         RandomPack pack = coordinator.getPackManager().getPack(packId);
         if (pack == null) {
-            openList(player, 0);
+            mm.send(player, "admin-gui.pack-not-found", Map.of("%pack%", packId));
+            openList(player, returnListPage);
             return;
         }
-        AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.PACK_EDIT, packId, "", 0, AdminGuiHolder.ContentEditMode.WEIGHT);
-        Inventory inv = Bukkit.createInventory(holder, 27, GuiUtils.MM.deserialize("<gold><bold>編輯禮包：" + packId + "</bold></gold>"));
+        boolean isZh = mm.isZh();
+        AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.PACK_EDIT, packId, "", 0,
+                AdminGuiHolder.ContentEditMode.WEIGHT, returnListPage, "");
+        Inventory inv = Bukkit.createInventory(holder, 27,
+                mm.get("admin-gui.pack-edit-title", Map.of("%pack%", packId)));
         holder.setInventory(inv);
         GuiUtils.fillBorder(inv, Material.GRAY_STAINED_GLASS_PANE);
 
-        inv.setItem(10, GuiUtils.button(Material.CHEST,
-                "<aqua><bold>編輯獎勵箱內容與權重</bold></aqua>",
-                List.of(
-                        "<gray>目前項目數：<white>" + pack.entries().size() + "</white> 項",
-                        "<gray>直接放入物品（含 NBT）即可自動依數量設權重",
-                        "",
-                        "<green>點擊開啟內容物箱子</green>"
-                )));
+        inv.setItem(10, GuiUtils.langButton(mm, Material.CHEST,
+                "admin-gui.pack-edit-contents-name", Map.of(),
+                "admin-gui.pack-edit-contents-lore", Map.of("%count%", String.valueOf(pack.entries().size()))));
 
-        inv.setItem(11, GuiUtils.button(Material.NAME_TAG,
-                "<yellow>顯示名稱</yellow>",
-                List.of(
-                        "<gray>目前：" + pack.displayName(),
-                        "<gray>支援 MiniMessage 格式",
-                        "",
-                        "<green>點擊修改名稱</green>"
-                )));
+        inv.setItem(11, GuiUtils.langButton(mm, Material.NAME_TAG,
+                "admin-gui.pack-edit-display-name", Map.of(), Map.of(),
+                "admin-gui.pack-edit-display-lore", Map.of(),
+                Map.of("%display%", GuiUtils.safeUserComponent(pack.displayName()))));
 
         boolean hasCustomApp = pack.appearanceItemBase64() != null && !pack.appearanceItemBase64().isBlank();
-        inv.setItem(12, GuiUtils.button(Material.ITEM_FRAME,
-                "<light_purple>禮物盒外觀設定</light_purple>",
-                List.of(
-                        "<gray>目前材質：<white>" + (hasCustomApp ? "自訂 NBT 物品" : pack.appearanceMaterial()) + "</white>",
-                        "<aqua>拿物品點擊此格</aqua> <gray>將該物品設為禮物盒外觀</gray>",
-                        "<green>空手左鍵</green> <gray>開啟外觀詳細設定</gray>",
-                        "<red>右鍵</red> <gray>清除自訂外觀</gray>"
-                )));
+        String appDesc = hasCustomApp
+                ? mm.getPlain("admin-gui.pack-app-custom-nbt", Map.of())
+                : pack.appearanceMaterial();
+        inv.setItem(12, GuiUtils.button(
+                GuiUtils.buildPackIcon(pack),
+                mm.get("admin-gui.pack-edit-app-name"),
+                GuiUtils.parseLoreList(mm, "admin-gui.pack-edit-app-lore", Map.of("%appearance%", appDesc), Map.of())));
 
-        inv.setItem(13, GuiUtils.button(Material.CLOCK,
-                "<yellow>禮物盒有效期限</yellow>",
-                List.of(
-                        "<gray>目前：<white>" + (pack.expireHours() <= 0 ? "永久有效" : pack.expireHours() + " 小時") + "</white>",
-                        "<aqua>左鍵 +1 小時</aqua>｜<aqua>右鍵 -1 小時</aqua>",
-                        "<aqua>Shift + 左鍵</aqua> <gray>輸入精確時數（0 = 永久）</gray>"
-                )));
+        String expireText = pack.expireHours() <= 0
+                ? mm.getPlain("admin-gui.unit-permanent", Map.of())
+                : mm.getPlain("admin-gui.unit-hours", Map.of("%value%", String.valueOf(pack.expireHours())));
+        inv.setItem(13, GuiUtils.langButton(mm, Material.CLOCK,
+                "admin-gui.pack-edit-expire-name", Map.of(),
+                "admin-gui.pack-edit-expire-lore", Map.of("%expire%", expireText)));
 
-        inv.setItem(14, GuiUtils.button(Material.GOLD_NUGGET,
-                "<gold>商店幣別</gold>",
-                List.of(
-                        "<gray>目前幣別：<yellow>" + pack.currency().getLabel(true) + "</yellow>",
-                        "<gray>點擊切換 Vault 金幣 / PlayerPoints 點數"
-                )));
+        inv.setItem(14, GuiUtils.langButton(mm, Material.GOLD_NUGGET,
+                "admin-gui.pack-edit-currency-name", Map.of(),
+                "admin-gui.pack-edit-currency-lore", Map.of("%currency%", pack.currency().getLabel(isZh))));
 
-        inv.setItem(15, GuiUtils.button(Material.EMERALD,
-                "<green>商店購買價格</green>",
-                List.of(
-                        "<gray>目前價格：<yellow>" + (pack.price() <= 0 ? "0（不上架）" : coordinator.getEconomyService().formatPrice(pack.currency(), pack.price())) + "</yellow>",
-                        "<aqua>左鍵 +10</aqua>｜<aqua>右鍵 -10</aqua>",
-                        "<aqua>Shift + 左鍵</aqua> <gray>輸入精確價格（0 = 下架）</gray>"
-                )));
+        String priceText = pack.price() <= 0
+                ? mm.getPlain("admin-gui.pack-price-unlisted", Map.of())
+                : coordinator.getEconomyService().formatPrice(pack.currency(), pack.price(), isZh);
+        inv.setItem(15, GuiUtils.langButton(mm, Material.EMERALD,
+                "admin-gui.pack-edit-price-name", Map.of(),
+                "admin-gui.pack-edit-price-lore", Map.of("%price%", priceText)));
 
-        inv.setItem(16, GuiUtils.button(Material.HOPPER,
-                "<aqua>商店限購次數</aqua>",
-                List.of(
-                        "<gray>每日限購：<white>" + (pack.dailyLimit() <= 0 ? "不限" : pack.dailyLimit() + " 次") + "</white>",
-                        "<gray>總共限購：<white>" + (pack.totalLimit() <= 0 ? "不限" : pack.totalLimit() + " 次") + "</white>",
-                        "<aqua>左鍵</aqua> <gray>設定每日限購</gray>｜<aqua>右鍵</aqua> <gray>設定總限購</gray>"
-                )));
+        String dailyLim = pack.dailyLimit() <= 0
+                ? mm.getPlain("admin-gui.unit-unlimited", Map.of())
+                : mm.getPlain("admin-gui.unit-times", Map.of("%value%", String.valueOf(pack.dailyLimit())));
+        String totalLim = pack.totalLimit() <= 0
+                ? mm.getPlain("admin-gui.unit-unlimited", Map.of())
+                : mm.getPlain("admin-gui.unit-times", Map.of("%value%", String.valueOf(pack.totalLimit())));
+        inv.setItem(16, GuiUtils.langButton(mm, Material.HOPPER,
+                "admin-gui.pack-edit-limit-name", Map.of(),
+                "admin-gui.pack-edit-limit-lore", Map.of("%daily%", dailyLim, "%total%", totalLim)));
 
-        inv.setItem(20, GuiUtils.button(Material.COMPARATOR,
-                "<aqua>禮包發放模式</aqua>",
-                List.of(
-                        "<gray>目前模式：<yellow>" + pack.mode().getLabel(true) + "</yellow>",
-                        "<dark_gray>• 隨機抽取：依權重隨機抽取 1 項獎勵</dark_gray>",
-                        "<dark_gray>• 固定全領：不隨機，發放全部內容物</dark_gray>",
-                        "",
-                        "<green>點擊切換發放模式</green>"
-                )));
+        inv.setItem(20, GuiUtils.langButton(mm, Material.COMPARATOR,
+                "admin-gui.pack-edit-mode-name", Map.of(),
+                "admin-gui.pack-edit-mode-lore", Map.of("%mode%", pack.mode().getLabel(isZh))));
 
-        inv.setItem(22, GuiUtils.button(Material.OAK_DOOR, "<yellow>返回禮包列表</yellow>", List.of()));
-        inv.setItem(25, GuiUtils.button(Material.TNT, "<red><bold>刪除禮包</bold></red>", List.of("<red>點擊後於聊天室確認永久刪除</red>")));
+        inv.setItem(22, GuiUtils.button(Material.OAK_DOOR, mm.get("admin-gui.back-list"), List.of()));
+
+        inv.setItem(23, GuiUtils.langButton(mm, Material.ENDER_EYE,
+                "admin-gui.pack-edit-preview-name", Map.of(),
+                "admin-gui.pack-edit-preview-lore", Map.of()));
+
+        inv.setItem(25, GuiUtils.langButton(mm, Material.TNT,
+                "admin-gui.pack-edit-delete-name", Map.of(),
+                "admin-gui.pack-edit-delete-lore", Map.of()));
 
         player.openInventory(inv);
     }
 
     public void openContents(Player player, String packId, AdminGuiHolder.ContentEditMode mode) {
+        openContents(player, packId, mode, 0);
+    }
+
+    public void openContents(Player player, String packId, AdminGuiHolder.ContentEditMode mode, int returnListPage) {
+        MessageManager mm = coordinator.getMessageManager();
         RandomPack pack = coordinator.getPackManager().getPack(packId);
         if (pack == null) {
-            openList(player, 0);
+            mm.send(player, "admin-gui.pack-not-found", Map.of("%pack%", packId));
+            openList(player, returnListPage);
             return;
         }
-        AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.PACK_CONTENTS, packId, "", 0, mode);
-        Inventory inv = Bukkit.createInventory(holder, 54, GuiUtils.MM.deserialize("<dark_purple><bold>內容物與權重：" + packId + "</bold></dark_purple>"));
+        AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.PACK_CONTENTS, packId, "", 0,
+                mode, returnListPage, "");
+        Inventory inv = Bukkit.createInventory(holder, 54,
+                mm.get("admin-gui.pack-contents-title", Map.of("%pack%", packId)));
         holder.setInventory(inv);
 
         List<PackEntry> entries = pack.entries();
-        for (int i = 0; i < 45 && i < entries.size(); i++) {
+        for (int i = 0; i < PAGE_SIZE && i < entries.size(); i++) {
             PackEntry entry = entries.get(i);
             ItemStack display = entry.buildItemStack(GuiUtils.MM);
             ItemMeta meta = display.getItemMeta();
@@ -173,21 +193,27 @@ public class AdminPackMenu {
                 double pct = pack.totalWeight() > 0 ? (entry.weight() / pack.totalWeight()) * 100.0 : 0.0;
                 lore.add(Component.empty());
                 if (pack.mode() == PackMode.ALL) {
-                    lore.add(GuiUtils.MM.deserialize("<green>固定全領模式（100% 全部發放）</green> <dark_gray>(權重：" + String.format("%.1f", entry.weight()) + ")</dark_gray>").decoration(TextDecoration.ITALIC, false));
+                    lore.add(GuiUtils.noItalic(mm.get("admin-gui.pack-entry-weight-fixed",
+                            Map.of("%weight%", GuiUtils.formatWeight(entry.weight())))));
                 } else {
-                    lore.add(GuiUtils.MM.deserialize("<gray>權重：<yellow>" + String.format("%.1f", entry.weight()) + "</yellow> <dark_gray>(" + String.format("%.2f%%", pct) + ")</dark_gray>").decoration(TextDecoration.ITALIC, false));
+                    lore.add(GuiUtils.noItalic(mm.get("admin-gui.pack-entry-weight-chance",
+                            Map.of("%weight%", GuiUtils.formatWeight(entry.weight()),
+                                    "%chance%", String.format("%.2f", pct)))));
                 }
-                lore.add(GuiUtils.MM.deserialize("<gray>抽中發放數量：<aqua>" + entry.amount() + "</aqua> 個").decoration(TextDecoration.ITALIC, false));
+                lore.add(GuiUtils.noItalic(mm.get("admin-gui.pack-entry-amount-line",
+                        Map.of("%amount%", String.valueOf(entry.amount())))));
                 if (!entry.commands().isEmpty()) {
-                    lore.add(GuiUtils.MM.deserialize("<gold>指令獎勵：" + entry.commands().size() + " 條</gold>").decoration(TextDecoration.ITALIC, false));
+                    lore.add(GuiUtils.noItalic(mm.get("admin-gui.pack-entry-cmds-line",
+                            Map.of("%count%", String.valueOf(entry.commands().size())))));
                 }
-                String hint = switch (mode) {
-                    case WEIGHT -> "<dark_gray>左鍵 +1｜右鍵 -1｜Shift+左鍵 輸入｜Q 移除</dark_gray>";
-                    case AMOUNT -> "<dark_gray>左鍵 +1｜右鍵 -1｜Shift+左鍵 輸入｜Q 移除</dark_gray>";
-                    case DETAILS -> "<green>點擊編輯名稱 / Lore / 指令 / 材質</green>";
-                    case DELETE -> "<red>點擊立即移除此項目</red>";
+                String hintKey = switch (mode) {
+                    case WEIGHT -> "admin-gui.pack-mode-hint-weight";
+                    case AMOUNT -> "admin-gui.pack-mode-hint-amount";
+                    case DETAILS -> "admin-gui.pack-mode-hint-details";
+                    case REORDER -> "admin-gui.pack-mode-hint-reorder";
+                    case DELETE -> "admin-gui.pack-mode-hint-delete";
                 };
-                lore.add(GuiUtils.MM.deserialize(hint).decoration(TextDecoration.ITALIC, false));
+                lore.add(GuiUtils.noItalic(mm.get(hintKey)));
                 meta.lore(lore);
                 display.setItemMeta(meta);
             }
@@ -195,185 +221,252 @@ public class AdminPackMenu {
         }
 
         GuiUtils.fillRow(inv, 45, Material.GRAY_STAINED_GLASS_PANE);
-        inv.setItem(45, GuiUtils.button(Material.OAK_DOOR, "<yellow>返回禮包設定</yellow>", List.of()));
+        inv.setItem(45, GuiUtils.button(Material.OAK_DOOR, mm.get("admin-gui.back-pack-edit"), List.of()));
         Material modeMat = switch (mode) {
             case WEIGHT -> Material.ANVIL;
             case AMOUNT -> Material.CHEST_MINECART;
             case DETAILS -> Material.WRITABLE_BOOK;
+            case REORDER -> Material.PISTON;
             case DELETE -> Material.TNT;
         };
-        String modeTitle = switch (mode) {
-            case WEIGHT -> "<gold><bold>目前模式：調整權重</bold></gold>";
-            case AMOUNT -> "<aqua><bold>目前模式：調整發放數量</bold></aqua>";
-            case DETAILS -> "<green><bold>目前模式：編輯項目詳細資訊</bold></green>";
-            case DELETE -> "<red><bold>目前模式：點擊移除項目</bold></red>";
+        String modeTitleKey = switch (mode) {
+            case WEIGHT -> "admin-gui.pack-mode-title-weight";
+            case AMOUNT -> "admin-gui.pack-mode-title-amount";
+            case DETAILS -> "admin-gui.pack-mode-title-details";
+            case REORDER -> "admin-gui.pack-mode-title-reorder";
+            case DELETE -> "admin-gui.pack-mode-title-delete";
         };
-        inv.setItem(49, GuiUtils.button(
-                modeMat,
-                modeTitle,
-                List.of(
-                        "<gray>從背包放入物品至空位，",
-                        "<gray>會自動以<yellow>堆疊數量</yellow>作為初始權重與發放量。",
-                        "",
-                        "<green>點擊切換：權重 / 數量 / 詳細資訊 / 移除</green>"
-                )
-        ));
-        inv.setItem(51, GuiUtils.button(Material.COMMAND_BLOCK,
-                "<green><bold>+ 新增純指令獎勵</bold></green>",
-                List.of("<gray>建立一個執行指令的獎勵項目並編輯")));
-        inv.setItem(53, GuiUtils.button(Material.BOOK,
-                "<yellow>統計資訊</yellow>",
-                List.of(
-                        "<gray>項目總數：<white>" + entries.size() + "</white> / 45",
-                        "<gray>總權重：<yellow>" + String.format("%.1f", pack.totalWeight()) + "</yellow>"
-                )));
+        inv.setItem(49, GuiUtils.langButton(mm, modeMat,
+                modeTitleKey, Map.of(),
+                "admin-gui.pack-mode-switch-lore", Map.of()));
+        inv.setItem(51, GuiUtils.langButton(mm, Material.COMMAND_BLOCK,
+                "admin-gui.pack-add-cmd-entry-name", Map.of(),
+                "admin-gui.pack-add-cmd-entry-lore", Map.of()));
+        inv.setItem(53, GuiUtils.langButton(mm, Material.BOOK,
+                "admin-gui.pack-stats-name", Map.of(),
+                "admin-gui.pack-stats-lore", Map.of(
+                        "%count%", String.valueOf(entries.size()),
+                        "%weight%", GuiUtils.formatWeight(pack.totalWeight()))));
         player.openInventory(inv);
     }
 
     public void handleListClick(Player player, AdminGuiHolder holder, InventoryClickEvent event) {
         event.setCancelled(true);
+        if (!GuiUtils.isLeftOrRight(event.getClick())) return;
+
         int slot = event.getRawSlot();
         int page = holder.getPage();
+        List<RandomPack> all = new ArrayList<>(coordinator.getPackManager().getAllPacks());
+        MessageManager mm = coordinator.getMessageManager();
+
         if (slot == 45 && page > 0) {
             openList(player, page - 1);
-        } else if (slot == 48) {
+        } else if (slot == 47) {
             coordinator.openMain(player);
-        } else if (slot == 50) {
-            coordinator.getPromptManager().prompt(player, "請輸入新禮包 ID（僅限英數與底線，輸入 cancel 取消）：",
+        } else if (slot == 51) {
+            coordinator.getPromptManager().promptValidated(player, mm.getPlain("admin-gui.prompt-new-pack-id", Map.of()),
                     input -> {
-                        String id = input.replaceAll("[^a-zA-Z0-9_-]", "");
-                        if (id.isEmpty()) {
-                            openList(player, page);
-                            return;
+                        String id = input.trim();
+                        if (!SAFE_ID.matcher(id).matches()) {
+                            return mm.getPlain("admin-gui.err-invalid-id", Map.of());
                         }
-                        if (coordinator.getPackManager().getPack(id) == null) {
-                            coordinator.getPackManager().createPack(id);
+                        if (coordinator.getPackManager().getPack(id) != null) {
+                            return mm.getPlain("admin-gui.err-duplicate-id", Map.of("%id%", id));
                         }
-                        openEdit(player, id);
+                        coordinator.getPackManager().createPack(id);
+                        openEdit(player, id, page);
+                        return null;
                     },
                     () -> openList(player, page));
-        } else if (slot == 53) {
+        } else if (slot == 53 && (page + 1) * PAGE_SIZE < all.size()) {
             openList(player, page + 1);
-        } else if (slot >= 0 && slot < 45) {
-            List<RandomPack> all = new ArrayList<>(coordinator.getPackManager().getAllPacks());
-            int idx = page * 45 + slot;
+        } else if (slot >= 0 && slot < PAGE_SIZE) {
+            int idx = page * PAGE_SIZE + slot;
             if (idx < all.size()) {
-                openEdit(player, all.get(idx).id());
+                openEdit(player, all.get(idx).id(), page);
             }
         }
     }
 
     public void handleEditClick(Player player, AdminGuiHolder holder, InventoryClickEvent event) {
-        event.setCancelled(true);
-        String packId = holder.getTargetId();
-        RandomPack pack = coordinator.getPackManager().getPack(packId);
-        if (pack == null) {
-            openList(player, 0);
+        int rawSlot = event.getRawSlot();
+        if (rawSlot >= 27) {
+            if (event.getAction() == InventoryAction.COLLECT_TO_CURSOR || event.isShiftClick()) {
+                event.setCancelled(true);
+            }
             return;
         }
-        int slot = event.getRawSlot();
-        ClickType click = event.getClick();
 
-        switch (slot) {
-            case 10 -> openContents(player, packId, AdminGuiHolder.ContentEditMode.WEIGHT);
-            case 11 -> coordinator.getPromptManager().prompt(player, "請輸入新的禮包顯示名稱（支援 MiniMessage）：",
+        event.setCancelled(true);
+        ClickType click = event.getClick();
+        if (!GuiUtils.isLeftOrRight(click)) return;
+
+        String packId = holder.getTargetId();
+        int returnListPage = holder.getReturnListPage();
+        MessageManager mm = coordinator.getMessageManager();
+        RandomPack pack = coordinator.getPackManager().getPack(packId);
+        if (pack == null) {
+            mm.send(player, "admin-gui.pack-not-found", Map.of("%pack%", packId));
+            openList(player, returnListPage);
+            return;
+        }
+
+        switch (rawSlot) {
+            case 10 -> openContents(player, packId, AdminGuiHolder.ContentEditMode.WEIGHT, returnListPage);
+            case 11 -> coordinator.getPromptManager().promptValidated(player, mm.getPlain("admin-gui.prompt-pack-display", Map.of()),
                     input -> {
-                        saveUpdatedPack(pack, input, pack.expireHours(), pack.appearanceItemBase64(),
-                                pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
-                        openEdit(player, packId);
-                    }, () -> openEdit(player, packId));
+                        if (input.trim().isEmpty()) {
+                            return mm.getPlain("admin-gui.err-empty-text", Map.of());
+                        }
+                        RandomPack cur = coordinator.getPackManager().getPack(packId);
+                        if (cur != null) {
+                            saveUpdatedPack(cur, input, cur.expireHours(), cur.appearanceItemBase64(),
+                                    cur.price(), cur.currency(), cur.dailyLimit(), cur.totalLimit(), cur.entries());
+                        }
+                        openEdit(player, packId, returnListPage);
+                        return null;
+                    }, () -> openEdit(player, packId, returnListPage));
             case 12 -> {
                 ItemStack cursor = event.getCursor();
                 if (cursor != null && !cursor.getType().isAir()) {
                     String b64 = ItemSerializer.toBase64(ItemSerializer.cloneWithAmount(cursor, 1));
-                    saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), b64,
-                            pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
-                    openEdit(player, packId);
+                    GuiUtils.returnCursorToInventory(player, event);
+                    if (b64 != null) {
+                        saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), b64,
+                                pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
+                    }
+                    openEdit(player, packId, returnListPage);
                 } else if (click.isRightClick()) {
-                    saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), "",
-                            pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
-                    openEdit(player, packId);
-                } else {
-                    coordinator.openPackAppearance(player, packId);
+                    coordinator.getPackManager().clearAppearanceOverride(packId);
+                    openEdit(player, packId, returnListPage);
+                } else if (click.isLeftClick()) {
+                    coordinator.openPackAppearance(player, packId, returnListPage);
                 }
             }
             case 13 -> {
                 if (click == ClickType.SHIFT_LEFT) {
-                    coordinator.getPromptManager().prompt(player, "請輸入禮物盒有效期限小時數（0 = 永久）：",
+                    coordinator.getPromptManager().promptValidated(player, mm.getPlain("admin-gui.prompt-pack-expire", Map.of()),
                             input -> {
-                                long hrs = parseLongSafe(input, pack.expireHours(), 0);
-                                saveUpdatedPack(pack, pack.displayName(), hrs, pack.appearanceItemBase64(),
-                                        pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
-                                openEdit(player, packId);
-                            }, () -> openEdit(player, packId));
+                                long hrs;
+                                try {
+                                    hrs = Long.parseLong(input.trim());
+                                } catch (NumberFormatException e) {
+                                    return mm.getPlain("admin-gui.err-invalid-number", Map.of());
+                                }
+                                if (hrs < 0) {
+                                    return mm.getPlain("admin-gui.err-invalid-int-min", Map.of("%min%", "0"));
+                                }
+                                RandomPack cur = coordinator.getPackManager().getPack(packId);
+                                if (cur != null) {
+                                    saveUpdatedPack(cur, cur.displayName(), hrs, cur.appearanceItemBase64(),
+                                            cur.price(), cur.currency(), cur.dailyLimit(), cur.totalLimit(), cur.entries());
+                                }
+                                openEdit(player, packId, returnListPage);
+                                return null;
+                            }, () -> openEdit(player, packId, returnListPage));
                 } else {
                     long delta = click.isLeftClick() ? 1 : -1;
                     long next = Math.max(0, pack.expireHours() + delta);
                     saveUpdatedPack(pack, pack.displayName(), next, pack.appearanceItemBase64(),
                             pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
-                    openEdit(player, packId);
+                    openEdit(player, packId, returnListPage);
                 }
             }
             case 14 -> {
                 saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), pack.appearanceItemBase64(),
                         pack.price(), pack.currency().next(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
-                openEdit(player, packId);
+                openEdit(player, packId, returnListPage);
             }
             case 15 -> {
                 if (click == ClickType.SHIFT_LEFT) {
-                    coordinator.getPromptManager().prompt(player, "請輸入禮包售價（0 = 下架）：",
+                    coordinator.getPromptManager().promptValidated(player, mm.getPlain("admin-gui.prompt-pack-price", Map.of()),
                             input -> {
-                                double p = parseDoubleSafe(input, pack.price(), 0.0);
-                                saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), pack.appearanceItemBase64(),
-                                        p, pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
-                                openEdit(player, packId);
-                            }, () -> openEdit(player, packId));
+                                double p;
+                                try {
+                                    p = Double.parseDouble(input.trim());
+                                } catch (NumberFormatException e) {
+                                    return mm.getPlain("admin-gui.err-invalid-number", Map.of());
+                                }
+                                if (!Double.isFinite(p) || p < 0.0) {
+                                    return mm.getPlain("admin-gui.err-invalid-double-min", Map.of("%min%", "0"));
+                                }
+                                RandomPack cur = coordinator.getPackManager().getPack(packId);
+                                if (cur != null) {
+                                    saveUpdatedPack(cur, cur.displayName(), cur.expireHours(), cur.appearanceItemBase64(),
+                                            p, cur.currency(), cur.dailyLimit(), cur.totalLimit(), cur.entries());
+                                }
+                                openEdit(player, packId, returnListPage);
+                                return null;
+                            }, () -> openEdit(player, packId, returnListPage));
                 } else {
                     double delta = click.isLeftClick() ? 10.0 : -10.0;
                     double next = Math.max(0.0, pack.price() + delta);
                     saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), pack.appearanceItemBase64(),
                             next, pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
-                    openEdit(player, packId);
+                    openEdit(player, packId, returnListPage);
                 }
             }
             case 16 -> {
                 boolean editDaily = click.isLeftClick();
-                coordinator.getPromptManager().prompt(player, editDaily ? "請輸入每日限購次數（0 = 不限）：" : "請輸入總限購次數（0 = 不限）：",
+                String promptKey = editDaily ? "admin-gui.prompt-pack-daily-limit" : "admin-gui.prompt-pack-total-limit";
+                coordinator.getPromptManager().promptValidated(player, mm.getPlain(promptKey, Map.of()),
                         input -> {
-                            int val = (int) Math.min(Integer.MAX_VALUE, parseLongSafe(input, editDaily ? pack.dailyLimit() : pack.totalLimit(), 0));
-                            saveUpdatedPack(pack, pack.displayName(), pack.expireHours(), pack.appearanceItemBase64(),
-                                    pack.price(), pack.currency(),
-                                    editDaily ? val : pack.dailyLimit(),
-                                    editDaily ? pack.totalLimit() : val,
-                                    pack.entries());
-                            openEdit(player, packId);
-                        }, () -> openEdit(player, packId));
+                            int val;
+                            try {
+                                val = Integer.parseInt(input.trim());
+                            } catch (NumberFormatException e) {
+                                return mm.getPlain("admin-gui.err-invalid-number", Map.of());
+                            }
+                            if (val < 0) {
+                                return mm.getPlain("admin-gui.err-invalid-int-min", Map.of("%min%", "0"));
+                            }
+                            RandomPack cur = coordinator.getPackManager().getPack(packId);
+                            if (cur != null) {
+                                saveUpdatedPack(cur, cur.displayName(), cur.expireHours(), cur.appearanceItemBase64(),
+                                        cur.price(), cur.currency(),
+                                        editDaily ? val : cur.dailyLimit(),
+                                        editDaily ? cur.totalLimit() : val,
+                                        cur.entries());
+                            }
+                            openEdit(player, packId, returnListPage);
+                            return null;
+                        }, () -> openEdit(player, packId, returnListPage));
             }
             case 20 -> {
                 saveUpdatedPack(pack, pack.displayName(), pack.mode().next(), pack.expireHours(), pack.appearanceItemBase64(),
                         pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
-                openEdit(player, packId);
+                openEdit(player, packId, returnListPage);
             }
-            case 22 -> openList(player, 0);
-            case 25 -> coordinator.getPromptManager().prompt(player,
-                    "請輸入 confirm 確認永久刪除禮包 " + packId + "：",
+            case 22 -> openList(player, returnListPage);
+            case 23 -> {
+                if (click.isRightClick()) {
+                    coordinator.getPackManager().openPackDirect(player, packId, false);
+                } else {
+                    coordinator.getPackManager().openPreview(player, packId);
+                }
+            }
+            case 25 -> coordinator.getPromptManager().promptValidated(player,
+                    mm.getPlain("admin-gui.prompt-confirm-delete-pack", Map.of("%pack%", packId)),
                     input -> {
-                        if ("confirm".equalsIgnoreCase(input.trim())) {
-                            coordinator.getPackManager().deletePack(packId);
-                            openList(player, 0);
-                        } else {
-                            openEdit(player, packId);
+                        if (!"confirm".equalsIgnoreCase(input.trim())) {
+                            return mm.getPlain("admin-gui.err-confirm-required", Map.of());
                         }
-                    }, () -> openEdit(player, packId));
+                        coordinator.getPackManager().deletePack(packId);
+                        openList(player, returnListPage);
+                        return null;
+                    }, () -> openEdit(player, packId, returnListPage));
         }
     }
 
     public void handleContentsClick(Player player, AdminGuiHolder holder, InventoryClickEvent event) {
         String packId = holder.getTargetId();
+        int returnListPage = holder.getReturnListPage();
+        MessageManager mm = coordinator.getMessageManager();
         RandomPack pack = coordinator.getPackManager().getPack(packId);
         if (pack == null) {
             event.setCancelled(true);
-            openList(player, 0);
+            mm.send(player, "admin-gui.pack-not-found", Map.of("%pack%", packId));
+            openList(player, returnListPage);
             return;
         }
 
@@ -389,97 +482,174 @@ public class AdminPackMenu {
             if (event.isShiftClick()) {
                 event.setCancelled(true);
                 ItemStack clicked = event.getCurrentItem();
-                if (clicked != null && !clicked.getType().isAir() && pack.entries().size() < 45) {
+                if (clicked != null && !clicked.getType().isAir() && pack.entries().size() < PAGE_SIZE) {
                     addEntryFromItem(pack, clicked);
                     event.setCurrentItem(null);
-                    openContents(player, packId, mode);
+                    openContents(player, packId, mode, returnListPage);
                 }
             }
             return;
         }
 
         event.setCancelled(true);
+        ClickType click = event.getClick();
+        if (!GuiUtils.isLeftOrRight(click)) return;
+
         if (rawSlot == 45) {
-            openEdit(player, packId);
+            openEdit(player, packId, returnListPage);
             return;
         }
         if (rawSlot == 49) {
             AdminGuiHolder.ContentEditMode[] modes = AdminGuiHolder.ContentEditMode.values();
-            AdminGuiHolder.ContentEditMode nextMode = modes[(mode.ordinal() + 1) % modes.length];
-            openContents(player, packId, nextMode);
+            int step = click.isRightClick() ? -1 : 1;
+            int nextOrd = Math.floorMod(mode.ordinal() + step, modes.length);
+            openContents(player, packId, modes[nextOrd], returnListPage);
             return;
         }
         if (rawSlot == 51) {
-            if (pack.entries().size() < 45) {
+            if (pack.entries().size() < PAGE_SIZE) {
                 List<PackEntry> entries = new ArrayList<>(pack.entries());
                 String id = "cmd_" + UUID.randomUUID().toString().substring(0, 8);
                 entries.add(new PackEntry(id, 10.0, Material.COMMAND_BLOCK, 1,
                         "<gold>自訂指令獎勵</gold>", List.of(), List.of("give %player% minecraft:diamond 1"), ""));
                 saveEntries(pack, entries);
-                coordinator.openPackEntryEdit(player, packId, entries.size() - 1);
+                coordinator.openPackEntryEditById(player, packId, id, mode, returnListPage);
             }
             return;
         }
-        if (rawSlot < 0 || rawSlot >= 45) return;
+        if (rawSlot < 0 || rawSlot >= PAGE_SIZE) return;
 
         List<PackEntry> entries = new ArrayList<>(pack.entries());
         ItemStack cursor = event.getCursor();
 
-        // 若點在空白槽位或手持物品放入，則以物品堆疊數量作為初始權重與發放量
         if (rawSlot >= entries.size()) {
-            if (cursor != null && !cursor.getType().isAir() && entries.size() < 45) {
+            if (click.isLeftClick() && cursor != null && !cursor.getType().isAir() && entries.size() < PAGE_SIZE) {
                 addEntryFromItem(pack, cursor);
                 event.getView().setCursor(null);
-                openContents(player, packId, mode);
+                openContents(player, packId, mode, returnListPage);
             }
             return;
         }
 
         PackEntry target = entries.get(rawSlot);
-        ClickType click = event.getClick();
-        if (mode == AdminGuiHolder.ContentEditMode.DELETE || click == ClickType.DROP || click == ClickType.CONTROL_DROP) {
-            entries.remove(rawSlot);
-            saveEntries(pack, entries);
-            openContents(player, packId, mode);
+        String targetEntryId = target.id();
+
+        if (mode == AdminGuiHolder.ContentEditMode.DELETE) {
+            coordinator.getPromptManager().promptValidated(player,
+                    mm.getPlain("admin-gui.prompt-confirm-delete-entry", Map.of("%entry%", targetEntryId)),
+                    input -> {
+                        if (!"confirm".equalsIgnoreCase(input.trim())) {
+                            return mm.getPlain("admin-gui.err-confirm-required", Map.of());
+                        }
+                        RandomPack latestPack = coordinator.getPackManager().getPack(packId);
+                        if (latestPack == null) {
+                            mm.send(player, "admin-gui.pack-not-found", Map.of("%pack%", packId));
+                            openList(player, returnListPage);
+                            return null;
+                        }
+                        int idx = findEntryIndex(latestPack, targetEntryId);
+                        if (idx < 0) {
+                            mm.send(player, "admin-gui.entry-not-found");
+                        } else {
+                            List<PackEntry> latest = new ArrayList<>(latestPack.entries());
+                            latest.remove(idx);
+                            saveEntries(latestPack, latest);
+                        }
+                        openContents(player, packId, mode, returnListPage);
+                        return null;
+                    }, () -> openContents(player, packId, mode, returnListPage));
             return;
         }
 
         if (mode == AdminGuiHolder.ContentEditMode.DETAILS) {
-            coordinator.openPackEntryEdit(player, packId, rawSlot);
+            coordinator.openPackEntryEditById(player, packId, targetEntryId, mode, returnListPage);
+            return;
+        }
+
+        if (mode == AdminGuiHolder.ContentEditMode.REORDER) {
+            if (click.isLeftClick() && rawSlot > 0) {
+                Collections.swap(entries, rawSlot, rawSlot - 1);
+                saveEntries(pack, entries);
+                openContents(player, packId, mode, returnListPage);
+            } else if (click.isRightClick() && rawSlot < entries.size() - 1) {
+                Collections.swap(entries, rawSlot, rawSlot + 1);
+                saveEntries(pack, entries);
+                openContents(player, packId, mode, returnListPage);
+            }
             return;
         }
 
         if (click == ClickType.SHIFT_LEFT) {
-            String msg = mode == AdminGuiHolder.ContentEditMode.WEIGHT
-                    ? "請輸入此項目的新權重（大於 0）："
-                    : "請輸入此項目的實際發放數量（1 ~ 64）：";
-            coordinator.getPromptManager().prompt(player, msg, input -> {
-                RandomPack latestPack = coordinator.getPackManager().getPack(packId);
-                if (latestPack == null) {
-                    openList(player, 0);
-                    return;
+            String promptKey = mode == AdminGuiHolder.ContentEditMode.WEIGHT
+                    ? "admin-gui.prompt-entry-weight"
+                    : "admin-gui.prompt-entry-amount";
+            coordinator.getPromptManager().promptValidated(player, mm.getPlain(promptKey, Map.of()), input -> {
+                if (mode == AdminGuiHolder.ContentEditMode.WEIGHT) {
+                    double w;
+                    try {
+                        w = Double.parseDouble(input.trim());
+                    } catch (NumberFormatException e) {
+                        return mm.getPlain("admin-gui.err-invalid-number", Map.of());
+                    }
+                    if (!Double.isFinite(w) || w < 0.1) {
+                        return mm.getPlain("admin-gui.err-invalid-double-min", Map.of("%min%", "0.1"));
+                    }
+                    applyEntryUpdateById(player, packId, targetEntryId, cur -> withWeight(cur, GuiUtils.clampWeight(w)), mode, returnListPage);
+                } else {
+                    int amt;
+                    try {
+                        amt = Integer.parseInt(input.trim());
+                    } catch (NumberFormatException e) {
+                        return mm.getPlain("admin-gui.err-invalid-number", Map.of());
+                    }
+                    if (amt < 1 || amt > 64) {
+                        return mm.getPlain("admin-gui.err-invalid-int-range", Map.of("%min%", "1", "%max%", "64"));
+                    }
+                    applyEntryUpdateById(player, packId, targetEntryId, cur -> withAmount(cur, amt), mode, returnListPage);
                 }
-                List<PackEntry> latest = new ArrayList<>(latestPack.entries());
-                if (rawSlot < latest.size()) {
-                    PackEntry cur = latest.get(rawSlot);
-                    PackEntry updated = mode == AdminGuiHolder.ContentEditMode.WEIGHT
-                            ? withWeight(cur, Math.max(0.1, parseDoubleSafe(input, cur.weight(), 0.1)))
-                            : withAmount(cur, (int) Math.max(1, Math.min(64, parseLongSafe(input, cur.amount(), 1))));
-                    latest.set(rawSlot, updated);
-                    saveEntries(latestPack, latest);
-                }
-                openContents(player, packId, mode);
-            }, () -> openContents(player, packId, mode));
+                return null;
+            }, () -> openContents(player, packId, mode, returnListPage));
             return;
         }
 
         int delta = click.isLeftClick() ? 1 : -1;
         PackEntry updated = mode == AdminGuiHolder.ContentEditMode.WEIGHT
-                ? withWeight(target, Math.max(1.0, target.weight() + delta))
-                : withAmount(target, Math.max(1, Math.min(64, target.amount() + delta)));
+                ? withWeight(target, GuiUtils.clampWeight(target.weight() + delta))
+                : withAmount(target, Math.clamp(target.amount() + delta, 1, 64));
         entries.set(rawSlot, updated);
         saveEntries(pack, entries);
-        openContents(player, packId, mode);
+        openContents(player, packId, mode, returnListPage);
+    }
+
+    private void applyEntryUpdateById(Player player, String packId, String entryId,
+                                      java.util.function.UnaryOperator<PackEntry> updater,
+                                      AdminGuiHolder.ContentEditMode mode, int returnListPage) {
+        MessageManager mm = coordinator.getMessageManager();
+        RandomPack latestPack = coordinator.getPackManager().getPack(packId);
+        if (latestPack == null) {
+            mm.send(player, "admin-gui.pack-not-found", Map.of("%pack%", packId));
+            openList(player, returnListPage);
+            return;
+        }
+        int idx = findEntryIndex(latestPack, entryId);
+        if (idx < 0) {
+            mm.send(player, "admin-gui.entry-not-found");
+            openContents(player, packId, mode, returnListPage);
+            return;
+        }
+        List<PackEntry> latest = new ArrayList<>(latestPack.entries());
+        latest.set(idx, updater.apply(latest.get(idx)));
+        saveEntries(latestPack, latest);
+        openContents(player, packId, mode, returnListPage);
+    }
+
+    private int findEntryIndex(RandomPack pack, String entryId) {
+        for (int i = 0; i < pack.entries().size(); i++) {
+            if (pack.entries().get(i).id().equals(entryId)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private void addEntryFromItem(RandomPack pack, ItemStack source) {
@@ -493,7 +663,7 @@ public class AdminPackMenu {
                 source.getType(),
                 qty,
                 ItemSerializer.getDisplayName(source),
-                List.of(),
+                GuiUtils.extractLoreStrings(source),
                 List.of(),
                 base64
         );
@@ -532,23 +702,5 @@ public class AdminPackMenu {
                 entries, totalWeight
         );
         coordinator.getPackManager().savePack(updated);
-    }
-
-    private long parseLongSafe(String raw, long fallback, long min) {
-        try {
-            return Math.max(min, Long.parseLong(raw.trim()));
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
-    }
-
-    private double parseDoubleSafe(String raw, double fallback, double min) {
-        try {
-            double val = Double.parseDouble(raw.trim());
-            if (!Double.isFinite(val)) return fallback;
-            return Math.max(min, val);
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
     }
 }

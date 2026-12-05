@@ -1,6 +1,7 @@
 package dev.avery.acheckin.gui.admin;
 
 import dev.avery.acheckin.gui.GuiUtils;
+import dev.avery.acheckin.i18n.MessageManager;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -21,61 +22,43 @@ public class AdminMainMenu {
     }
 
     public void open(Player player) {
+        MessageManager mm = coordinator.getMessageManager();
         AdminGuiHolder holder = new AdminGuiHolder(AdminGuiHolder.PageType.MAIN);
-        Inventory inv = Bukkit.createInventory(holder, 27, GuiUtils.MM.deserialize("<gold><bold>ACheckIn 管理員編輯面板</bold></gold>"));
+        Inventory inv = Bukkit.createInventory(holder, 27, mm.get("admin-gui.main-title"));
         holder.setInventory(inv);
         GuiUtils.fillBorder(inv, Material.GRAY_STAINED_GLASS_PANE);
 
-        inv.setItem(10, GuiUtils.button(Material.ENDER_CHEST,
-                "<gold><bold>禮包與獎勵箱管理</bold></gold>",
-                List.of(
-                        "<gray>目前共有禮包：<yellow>" + coordinator.getPackManager().getPackIds().size() + "</yellow> 個",
-                        "<gray>編輯禮包內容物（支援完整 NBT）、",
-                        "<gray>權重/指令/Lore、禮物盒外觀與商店價格。",
-                        "",
-                        "<green>點擊進入管理</green>"
-                )));
+        String packCount = String.valueOf(coordinator.getPackManager().getPackIds().size());
+        String holidayCount = String.valueOf(coordinator.getHolidayManager().getAllHolidays().size());
 
-        inv.setItem(12, GuiUtils.button(Material.NETHER_STAR,
-                "<aqua><bold>每日與里程碑獎勵</bold></aqua>",
-                List.of(
-                        "<gray>編輯每日基礎簽到獎勵、",
-                        "<gray>連續簽到里程碑與累積簽到里程碑。",
-                        "<gray>支援直接放入 NBT 物品、指令與綁定禮包。",
-                        "",
-                        "<green>點擊進入管理</green>"
-                )));
+        inv.setItem(10, GuiUtils.langButton(mm, Material.ENDER_CHEST,
+                "admin-gui.main-packs-name", Map.of(),
+                "admin-gui.main-packs-lore", Map.of("%count%", packCount)));
 
-        inv.setItem(14, GuiUtils.button(Material.FIREWORK_ROCKET,
-                "<red><bold>節日特殊簽到管理</bold></red>",
-                List.of(
-                        "<gray>目前共有節日活動：<yellow>" + coordinator.getHolidayManager().getAllHolidays().size() + "</yellow> 個",
-                        "<gray>設定聖誕節等特定日期區間活動，",
-                        "<gray>活動期間簽到可額外疊加專屬獎勵。",
-                        "",
-                        "<green>點擊進入管理</green>"
-                )));
+        inv.setItem(12, GuiUtils.langButton(mm, Material.NETHER_STAR,
+                "admin-gui.main-rewards-name", Map.of(),
+                "admin-gui.main-rewards-lore", Map.of()));
 
-        inv.setItem(16, GuiUtils.button(Material.COMPARATOR,
-                "<light_purple><bold>全域系統設定</bold></light_purple>",
-                List.of(
-                        "<gray>直接在遊戲內調整 config.yml：",
-                        "<gray>語系、簽到模式與冷卻、禮物盒預設外觀、",
-                        "<gray>Discord Webhook 與自動更新設定。",
-                        "",
-                        "<green>點擊進入設定</green>"
-                )));
+        inv.setItem(14, GuiUtils.langButton(mm, Material.FIREWORK_ROCKET,
+                "admin-gui.main-holidays-name", Map.of(),
+                "admin-gui.main-holidays-lore", Map.of("%count%", holidayCount)));
 
-        inv.setItem(22, GuiUtils.button(Material.REPEATER,
-                "<yellow>重新載入全部設定</yellow>",
-                List.of("<gray>從硬碟重新讀取 YAML 設定與語系檔")));
+        inv.setItem(16, GuiUtils.langButton(mm, Material.COMPARATOR,
+                "admin-gui.main-config-name", Map.of(),
+                "admin-gui.main-config-lore", Map.of()));
 
-        inv.setItem(26, GuiUtils.button(Material.BARRIER, "<red>關閉面板</red>", List.of()));
+        inv.setItem(22, GuiUtils.langButton(mm, Material.REPEATER,
+                "admin-gui.reload", Map.of(),
+                "admin-gui.main-reload-lore", Map.of()));
+
+        inv.setItem(26, GuiUtils.button(Material.BARRIER, mm.get("admin-gui.close"), List.of()));
         player.openInventory(inv);
     }
 
     public void handleClick(Player player, InventoryClickEvent event) {
         event.setCancelled(true);
+        if (!GuiUtils.isLeftOrRight(event.getClick())) return;
+
         switch (event.getRawSlot()) {
             case 10 -> coordinator.openPackList(player, 0);
             case 12 -> coordinator.openRewardList(player, 0);
@@ -88,6 +71,7 @@ public class AdminMainMenu {
                 coordinator.getHolidayManager().reload();
                 coordinator.getEconomyService().hook();
                 coordinator.getMessageManager().send(player, "admin.reloaded", Map.of());
+                open(player);
             }
             case 26 -> player.closeInventory();
         }

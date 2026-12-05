@@ -19,6 +19,8 @@ check-in:
   # 玩家登入時若尚未簽到是否發送提醒
   join-notify:
     enabled: true
+    # 登入時是否同時顯示今日簽到／節日活動全幅 Title 提示
+    title: true
     # 登入後延遲發送提醒的 tick 數（20 ticks = 1 秒）
     delay-ticks: 20
 
@@ -62,6 +64,6 @@ updater:
   # 擁有 acheckin.admin 權限的管理員登入時是否提醒有新版本
   notify-admin-on-join: true
   # 更新替換模式：
-  #   DIRECT        - 直接刪除並替換執行中的插件 JAR（適合搭配 plm 熱重載）；若被系統鎖定則自動改存至 plugins/update/
+  #   DIRECT        - 直接覆寫替換執行中的插件 JAR（適合搭配 plm 熱重載）；若被系統鎖定則自動改存至 plugins/update/
   #   UPDATE_FOLDER - 永遠下載至 plugins/update/，於下次重啟伺服器時套用
   replace-mode: "DIRECT"

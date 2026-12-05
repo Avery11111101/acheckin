@@ -4,31 +4,39 @@
 [![Java](https://img.shields.io/badge/Java-25-orange.svg)](https://adoptium.net/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-專為 **Minecraft Paper 26.3 / Java 25** 設計的現代化每日簽到插件。整合 SQLite 資料儲存、繁體中文／英文雙語系、無損 NBT 加權隨機禮包、可預覽且限時的實體禮物盒、節日特別簽到、禮包商店（支援 Vault / PlayerPoints）、遊戲內管理員箱子編輯介面（GUI）、Discord Webhook 通知，以及 GitHub Release 自動更新機制。
+專為 **Minecraft Paper 26.3 / Java 25** 設計的現代化每日簽到插件。整合 SQLite 資料儲存、繁體中文／英文雙語系、無損 NBT 加權隨機／固定全領禮包、可預覽且限時的實體禮物盒、玩家簽到日曆 GUI、節日特別簽到、禮包商店（支援 Vault / PlayerPoints）、遊戲內雙語管理員箱子編輯介面（GUI）、Discord Webhook 通知，以及 GitHub Release 自動更新機制。
 
 ---
 
 ## ✨ 功能特色
 
-- **彈性簽到模式**：
-  - `UTC_DAILY`：每日於固定 UTC 時間重置（可自訂重置時間）。
-  - `COOLDOWN_24H`：依玩家上次簽到時間計算冷卻與連續簽到寬限期。
-  - 支援登入未簽到自動提醒，以及連續簽到里程碑獎勵。
+- **彈性簽到模式（全面採用 UTC 時間基準）**：
+  - `UTC_DAILY`：每日於固定 UTC 時間重置（可自訂重置時間 `HH:mm`）。
+  - `COOLDOWN_24H`：依玩家上次簽到時間計算冷卻與連續簽到寬限期（`grace-hours` 設為 `0` 時仍具 5 分鐘安全緩衝）。
+  - 支援登入未簽到聊天點擊提醒與**全幅 Title 提醒**（`check-in.join-notify.title`），以及連續／累積簽到里程碑獎勵。
+  - 若玩家於簽到或節日領獎非同步存檔期間斷線，會自動安全回滾紀錄，確保下次登入仍可重新收到提醒與領獎。
+- **玩家簽到進度／日曆 GUI**：
+  - 透過 `/acheckin calendar` 或 `/acheckin menu` 開啟當月（UTC）簽到日曆介面，直覺檢視本月已簽到、未簽到與節日標記日期。
+  - 介面內整合今日一鍵簽到、連續／累積天數統計、下一個里程碑獎勵預覽、今日進行中節日活動，以及禮包商店快速入口。
 - **節日特殊簽到**：
-  - 透過 `holidays.yml` 設定特定日期區間的節日活動，簽到時自動疊加節日專屬獎勵。
-- **加權隨機禮包與實體禮物盒**：
-  - 支援多獎勵池與精確權重百分比計算，玩家可透過指令或右鍵禮物盒預覽內容與機率並在介面中開啟，也可直接使用 `Shift + 右鍵` 快速開啟或按 `Q` 丟出轉交其他玩家。
-  - 完整保留物品原始 NBT / DataComponents（附魔、自訂名稱、Lore、藥水效果、頭顱材質等），支援無損序列化儲存。
+  - 透過 `holidays.yml` 設定特定日期區間（支援跨年如 `12-25 ~ 01-02`）的節日活動，簽到時自動疊加節日專屬獎勵（支援全活動限領一次或每日領取）。
+  - 管理員於遊戲內設定或啟用今日進行中的節日／簽到功能後，可自動或手動推播全幅 Title 提醒尚未簽到的線上玩家。
+- **加權隨機禮包、固定全領模式與實體禮物盒**：
+  - 支援雙重發放模式：`RANDOM`（依權重隨機抽取 1 項）與 `ALL`（固定全領模式，100% 依序發放禮包內所有內容物）。
+  - 玩家可透過指令或右鍵禮物盒預覽內容與機率並在介面中開啟，也可直接使用 `Shift + 右鍵` 快速開啟或按 `Q` 丟出轉交其他玩家。
+  - 完整保留物品原始 NBT / DataComponents（附魔、自訂名稱、Lore、藥水效果、頭顱材質等），支援無損序列化儲存；無自訂名稱的物品自動採用 Minecraft 原生翻譯鍵，依玩家客戶端語言顯示。
   - 支援設定禮物盒有效期限、防掉落消失，以及自訂頭顱貼圖、CustomModelData 與 Paper `item_model`。
 - **禮包商店系統**：
-  - 軟依賴整合 **Vault**（金幣）與 **PlayerPoints**（點數），支援自訂售價與玩家限購次數。
-- **遊戲內管理員 GUI 編輯器**：
-  - 無需手動修改 YAML，透過 `/acheckin admin edit` 即可在遊戲內直接編輯全域設定（`config.yml`）、禮包內容／權重／外觀／指令、每日與里程碑獎勵，以及節日活動。
-- **多語系與通知整合**：
-  - 內建 `zh_TW`（繁體中文）與 `en_US`（英文）語系，支援 MiniMessage 漸層與格式。
-  - 支援 Discord Webhook 事件通知（簽到、開禮包／禮物盒、管理員操作），同樣完整支援雙語系顯示。
+  - 軟依賴整合 **Vault**（金幣）與 **PlayerPoints**（點數），支援自訂售價、每日限購與帳號總限購次數。
+  - 商店圖示即時顯示個人已購買進度（每日／總計次數與上限），購買採「左鍵提示確認 → `Shift + 左鍵` 確認購買」兩段式防誤觸機制，並支援右鍵預覽後一鍵返回商店頁面。
+- **遊戲內雙語管理員 GUI 編輯器**：
+  - 無需手動修改 YAML，透過 `/acheckin admin edit` 即可在遊戲內直接編輯全部 `config.yml` 系統設定、禮包內容／發放模式／權重／數量／Lore／指令／排序／外觀、每日與里程碑獎勵，以及節日活動。
+  - 完整支援 `zh_TW` 與 `en_US` 雙語動態切換與聊天室輸入驗證重試（60 秒逾時自動退回面板）。
+- **離線玩家管理支援與通知整合**：
+  - `/acheckin admin makeup`、`/acheckin admin reset`、`/acheckin admin resetcooldown` 皆支援依玩家名稱（不分大小寫）查詢資料庫並對離線玩家執行補簽或重置。
+  - 內建 `zh_TW`（繁體中文）與 `en_US`（英文）語系，支援 MiniMessage 漸層與格式；Discord Webhook 事件通知同樣完整支援雙語系顯示。
 - **GitHub 自動更新**：
-  - 支援 `/acheckin update [latest|prerelease|tag]` 搭配 Tab 自動補全，直接從 GitHub Releases 下載並替換插件 JAR（支援 `DIRECT` 熱替換或 `UPDATE_FOLDER` 重啟套用）。
+  - 支援 `/acheckin update check [latest|prerelease]` 檢查版本，以及 `/acheckin update [latest|prerelease|tag]` 搭配 Tab 自動補全下載、驗證 SHA-256 並替換插件 JAR（預設 `DIRECT` 直接覆寫熱替換，被鎖定時自動退回 `plugins/update/`）。
 
 ---
 
@@ -50,13 +58,19 @@
 
 ### 方式二：自行從原始碼建置
 
-需要安裝 **JDK 25** 與 **Gradle**：
+需要安裝 **JDK 25**（專案內附 Gradle Wrapper `9.4.1`，無須另外安裝 Gradle）：
 
 ```bash
-gradle build
+# Linux / macOS
+./gradlew build
 ```
 
-編譯完成後的成品位於 `build/libs/acheckin-1.0.0.jar`。
+```powershell
+# Windows PowerShell
+.\gradlew.bat build
+```
+
+編譯與單元測試完成後的成品位於 `build/libs/acheckin-1.2.0.jar`。
 
 ---
 
@@ -68,22 +82,24 @@ gradle build
 | :--- | :--- | :--- | :--- |
 | `/acheckin` | `/checkin` | 執行每日簽到並領取獎勵 | `acheckin.use`（預設所有玩家） |
 | `/acheckin status` | - | 查看目前連續簽到天數、累積天數與冷卻狀態 | `acheckin.use` |
-| `/acheckin shop` | - | 開啟禮包商店 GUI 購買禮包 | `acheckin.use` |
-| `/acheckin preview <禮包ID>` | - | 預覽指定禮包的內容物與抽取機率 | `acheckin.use` |
+| `/acheckin calendar` | `/acheckin menu` | 開啟當月（UTC）簽到日曆與進度總覽 GUI | `acheckin.use` |
+| `/acheckin shop` | - | 開啟禮包商店 GUI 購買禮包 | `acheckin.shop`（預設所有玩家） |
+| `/acheckin preview <禮包ID>` | - | 預覽指定禮包的內容物與抽取機率 | `acheckin.preview`（預設所有玩家） |
 
 ### 管理員指令
 
-以下指令皆須具備 `acheckin.admin` 權限（預設為 `op`）：
+以下指令皆須具備 `acheckin.admin` 權限（預設為 `op`，並自動繼承 `acheckin.use`、`acheckin.shop`、`acheckin.preview`）：
 
 | 指令 | 說明 |
 | :--- | :--- |
-| `/acheckin admin edit`（別名 `gui`） | 開啟遊戲內管理員箱子編輯介面（全域設定、禮包、獎勵、節日） |
+| `/acheckin admin edit`（別名 `gui`） | 開啟遊戲內雙語管理員箱子編輯介面（全域設定、禮包、獎勵、節日） |
 | `/acheckin admin reload` | 重新載入 `config.yml`、`rewards.yml`、`packs.yml`、`holidays.yml` 與 `lang/*.yml` |
-| `/acheckin admin makeup <玩家>` | 為指定玩家進行補簽 |
-| `/acheckin admin reset <玩家>` | 清除指定玩家的完整簽到紀錄（含連續與累積天數） |
-| `/acheckin admin resetcooldown <玩家>` | 重置指定玩家的簽到冷卻時間（保留連續與累積天數） |
-| `/acheckin admin givebox <玩家> <禮包ID> [數量]` | 發放實體禮物盒給指定玩家 |
-| `/acheckin update [latest\|prerelease\|tag]` | 從 GitHub Releases 下載並更新插件（支援 Tab 自動補全） |
+| `/acheckin admin makeup <玩家>` | 為指定玩家進行補簽（支援線上與資料庫內離線玩家） |
+| `/acheckin admin reset <玩家>` | 清除指定玩家的完整簽到紀錄（支援線上與離線玩家） |
+| `/acheckin admin resetcooldown <玩家>` | 重置指定玩家的簽到冷卻時間（保留連續與累積天數，支援離線玩家） |
+| `/acheckin admin givebox <玩家> <禮包ID> [數量]` | 發放實體禮物盒給指定線上玩家 |
+| `/acheckin update check [latest\|prerelease]` | 檢查 GitHub 最新正式版或測試版更新 |
+| `/acheckin update [latest\|prerelease\|tag]` | 從 GitHub Releases 下載、校驗 SHA-256 並更新插件（支援 Tab 自動補全） |
 
 ---
 
@@ -91,17 +107,51 @@ gradle build
 
 插件設定位於 `plugins/ACheckIn/` 目錄下：
 
-- **`config.yml`**：語系設定（`zh_TW` / `en_US`）、簽到模式（`UTC_DAILY` / `COOLDOWN_24H`）、登入提醒、禮物盒預設過期時間與外觀、Discord Webhook 開關與連結、自動更新替換模式（`DIRECT` / `UPDATE_FOLDER`）。
-- **`rewards.yml`**：每日基礎獎勵、連續簽到里程碑獎勵與累積簽到獎勵（支援物品與指令）。
-- **`packs.yml`**：各加權隨機禮包的顯示名稱、權重項目、外觀貼圖與商店售價／限購次數。
-- **`holidays.yml`**：節日簽到活動日期區間與疊加獎勵設定。
-- **`lang/zh_TW.yml`、`lang/en_US.yml`**：所有遊戲內提示訊息與 Discord Webhook 通知文字模板。
+### `config.yml` 完整設定項目
+
+| 設定鍵 | 預設值 | 說明 |
+| :--- | :--- | :--- |
+| `language` | `"zh_TW"` | 全伺服器統一語系（`zh_TW` 繁體中文 / `en_US` 英文） |
+| `check-in.enabled` | `true` | 是否啟用每日簽到功能 |
+| `check-in.mode` | `"UTC_DAILY"` | 重置模式：`UTC_DAILY`（固定 UTC 時間重置）或 `COOLDOWN_24H`（依上次簽到計算冷卻） |
+| `check-in.utc-reset-time` | `"00:00"` | `UTC_DAILY` 模式下每日重置時間（24 小時制 `HH:mm`） |
+| `check-in.cooldown-hours` | `24` | `COOLDOWN_24H` 模式下的簽到冷卻小時數 |
+| `check-in.grace-hours` | `24` | `COOLDOWN_24H` 模式下的連續簽到容錯寬限小時數 |
+| `check-in.join-notify.enabled` | `true` | 玩家登入時若尚未簽到是否發送提醒 |
+| `check-in.join-notify.title` | `true` | 登入未簽到時是否同時顯示今日簽到／節日活動全幅 Title |
+| `check-in.join-notify.delay-ticks` | `20` | 登入後延遲發送提醒的 tick 數（20 ticks = 1 秒） |
+| `gift-box.enabled` | `true` | 是否啟用實體禮物盒功能 |
+| `gift-box.default-expire-hours` | `24` | 禮物盒預設有效期限（小時，`<= 0` 代表永久有效） |
+| `gift-box.prevent-despawn` | `false` | 丟出在地面上的禮物盒是否防止自然消失 |
+| `gift-box.default-appearance.*` | `PLAYER_HEAD` | 禮物盒預設材質、`skull-texture`、`custom-model-data`、`item-model` |
+| `discord-webhook.enabled` | `false` | 是否啟用 Discord Webhook 通知 |
+| `discord-webhook.url` | `""` | Discord Webhook HTTPS 網址 |
+| `discord-webhook.username` | `"ACheckIn"` | Webhook 顯示名稱 |
+| `discord-webhook.avatar-url` | `""` | Webhook 頭像圖片網址 |
+| `discord-webhook.events.*` | 全 `true` | 各事件通知開關（`check-in`、`pack-open`、`gift-box-open`、`admin-action`） |
+| `updater.enabled` | `true` | 是否啟用 GitHub Release 自動更新檢查與下載功能 |
+| `updater.notify-admin-on-join` | `true` | 擁有 `acheckin.admin` 權限的管理員登入時是否提醒有新版本 |
+| `updater.replace-mode` | `"DIRECT"` | 更新替換模式：`DIRECT`（直接覆寫執行中 JAR，被鎖定時退回 `plugins/update/`）或 `UPDATE_FOLDER` |
+
+### 其他設定檔
+
+- **`rewards.yml`**：每日基礎獎勵、連續簽到里程碑獎勵與累積簽到獎勵（支援無損 NBT 物品、指令、禮包與禮物盒）。
+- **`packs.yml`**：各禮包的顯示名稱、發放模式（`RANDOM` / `ALL`）、有效期限、權重項目、外觀貼圖與商店售價／限購次數。
+- **`holidays.yml`**：節日簽到活動日期區間（`MM-dd`）與疊加獎勵設定。
+- **`lang/zh_TW.yml`、`lang/en_US.yml`**：所有遊戲內提示訊息、GUI 介面與 Discord Webhook 通知文字模板。
 
 ---
 
 ## 📝 更新日誌 (Changelog)
 
+### v1.2.0
+- 📅 **玩家簽到進度／日曆 GUI**：新增 `/acheckin calendar`（別名 `/acheckin menu`），提供 UTC 當月日曆、一鍵簽到、里程碑預覽、今日節日展示與商店入口。
+- 🕒 **全面統一 UTC 與斷線安全回滾**：將簽到、節日與商店每日限購全面統一為 `ZoneOffset.UTC`；離線或停機未發獎自動回滾並於重登時重新提示，管理員設定或啟用今日節日／簽到後自動推播全幅 Title。
+- 🛒 **商店安全與管理面板雙語升級**：商店補齊個人限購進度、`Shift + 左鍵` 兩段確認與發放失敗自動退款；管理面板全面支援 `zh_TW`／`en_US` 雙語、修正拿物品設定與 NBT 保留、指令分頁、項目排序與離線玩家補簽／重置。
+- 🧪 **測試與 CI/CD 強化**：補齊核心模組純 JUnit 5 測試至 `36/36` 通過，並最佳化 GitHub Actions Release 流程。
+
 ### v1.1.0
+- 📦 **固定全領模式 (`PackMode.ALL`)**：禮包新增 `ALL` 發放模式，可不隨機直接 100% 發放全部內容物，並支援管理員介面一鍵切換。
 - 🎁 **禮物盒快速開啟**：手持任何形式／類型禮包時，使用 `Shift + 右鍵` 可直接快速開啟並領獎；一般 `右鍵` 保留開啟預覽介面、`Q` 可丟出轉交其他玩家。
 - 🌐 **獎勵本地化顯示**：無自訂名稱之禮包物品獎勵改用 Minecraft 原生翻譯鍵（`TranslatableComponent`），自動依玩家客戶端語言顯示。
 
@@ -111,7 +161,7 @@ gradle build
 - 🎁 **禮包與禮物盒**：實作加權隨機抽取、無損 NBT 物品序列化、右鍵預覽與介面內直接開啟、有效期限與自訂外觀。
 - 🛒 **禮包商店**：整合 Vault 與 PlayerPoints 經濟軟依賴，支援售價與限購機制。
 - 🛠️ **全功能管理員 GUI**：支援於遊戲內箱子介面直接編輯 `config.yml`、禮包、獎勵與節日設定。
-- 🌐 **雙語系與整合**：內建繁體中文／英文語系（含 Discord Webhook i18n），遊戲內獎勵物品支援依玩家本地語言自動顯示，並提供 GitHub Releases 自動更新與 CI/CD 同步發布。
+- 🌐 **雙語系與整合**：內建繁體中文／英文語系（含 Discord Webhook i18n），並提供 GitHub Releases 自動更新與 CI/CD 同步發布。
 
 ---
 
