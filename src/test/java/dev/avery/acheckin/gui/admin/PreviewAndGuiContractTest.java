@@ -136,6 +136,10 @@ class PreviewAndGuiContractTest {
                 "admin-gui.main-title",
                 "admin-gui.entry-lore-list-title",
                 "admin-gui.holiday-broadcast-name",
+                "admin-gui.reward-cycle-streak-on",
+                "admin-gui.reward-cycle-cumulative-on",
+                "admin-gui.cfg-cycle-streak",
+                "admin-gui.cfg-cycle-cumulative",
                 "updater.suggest-check",
                 "discord.check-in.title"
         );

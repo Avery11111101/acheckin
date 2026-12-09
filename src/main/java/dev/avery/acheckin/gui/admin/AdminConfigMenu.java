@@ -134,6 +134,12 @@ public class AdminConfigMenu {
                 "admin-gui.cfg-updater-mode-name", Map.of(),
                 "admin-gui.cfg-updater-mode-lore", Map.of("%value%", replaceMode)));
 
+        // Row 4：里程碑循環設定
+        inv.setItem(36, toggleButton(mm, "admin-gui.cfg-cycle-streak",
+                cfg.getBoolean("check-in.milestone-cycle.streak", false)));
+        inv.setItem(37, toggleButton(mm, "admin-gui.cfg-cycle-cumulative",
+                cfg.getBoolean("check-in.milestone-cycle.cumulative", false)));
+
         GuiUtils.fillRow(inv, 45, Material.GRAY_STAINED_GLASS_PANE);
         inv.setItem(45, GuiUtils.button(Material.OAK_DOOR, mm.get("admin-gui.back-main"), List.of()));
         player.openInventory(inv);
@@ -248,6 +254,8 @@ public class AdminConfigMenu {
                 cfg.set("updater.replace-mode", "DIRECT".equals(cur) ? "UPDATE_FOLDER" : "DIRECT");
                 saveAndRefresh(player, false, false);
             }
+            case 36 -> togglePath(player, "check-in.milestone-cycle.streak", false, false, false);
+            case 37 -> togglePath(player, "check-in.milestone-cycle.cumulative", false, false, false);
         }
     }
 

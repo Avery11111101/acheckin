@@ -1,5 +1,6 @@
 package dev.avery.acheckin.gui.admin;
 
+import dev.avery.acheckin.checkin.MilestoneHelper;
 import dev.avery.acheckin.gui.GuiUtils;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.ItemSerializer;
@@ -50,12 +51,20 @@ public class AdminRewardMenu {
             Material icon = path.equals("daily") ? Material.SUNFLOWER
                     : (path.startsWith("streak.") ? Material.BLAZE_POWDER : Material.NETHER_STAR);
             Component title = formatSectionTitle(mm, path);
-            List<Component> lore = GuiUtils.parseLoreList(mm, "admin-gui.reward-list-item-lore", Map.of(
+            List<Component> lore = new ArrayList<>(GuiUtils.parseLoreList(mm, "admin-gui.reward-list-item-lore", Map.of(
                     "%items%", String.valueOf(cfg.getStringList(path + ".items").size()),
                     "%packs%", String.valueOf(cfg.getStringList(path + ".packs").size()),
                     "%boxes%", String.valueOf(cfg.getStringList(path + ".gift-boxes").size()),
                     "%commands%", String.valueOf(cfg.getStringList(path + ".commands").size())
-            ), Map.of());
+            ), Map.of()));
+            if (!"daily".equals(path)) {
+                String rootKey = path.startsWith("streak.") ? "streak" : "cumulative";
+                boolean cycleEnabled = MilestoneHelper.isMilestoneCycleEnabled(
+                        coordinator.getConfigManager(), rootKey, cfg.getConfigurationSection(path));
+                lore.add(0, GuiUtils.noItalic(mm.get(cycleEnabled
+                        ? "admin-gui.reward-list-cycle-on"
+                        : "admin-gui.reward-list-cycle-off")));
+            }
             inv.setItem(i, GuiUtils.button(icon, title, lore));
         }
 
@@ -69,7 +78,15 @@ public class AdminRewardMenu {
         inv.setItem(47, GuiUtils.langButton(mm, Material.BLAZE_POWDER,
                 "admin-gui.reward-add-streak-name", Map.of(),
                 "admin-gui.reward-add-streak-lore", Map.of()));
+        boolean streakCycle = coordinator.getConfigManager().isStreakMilestoneCycleEnabled();
+        inv.setItem(48, GuiUtils.langButton(mm, streakCycle ? Material.LIME_DYE : Material.GRAY_DYE,
+                streakCycle ? "admin-gui.reward-cycle-streak-on" : "admin-gui.reward-cycle-streak-off", Map.of(),
+                "admin-gui.reward-cycle-toggle-lore", Map.of()));
         inv.setItem(49, GuiUtils.button(Material.OAK_DOOR, mm.get("admin-gui.back-main"), List.of()));
+        boolean cumulativeCycle = coordinator.getConfigManager().isCumulativeMilestoneCycleEnabled();
+        inv.setItem(50, GuiUtils.langButton(mm, cumulativeCycle ? Material.LIME_DYE : Material.GRAY_DYE,
+                cumulativeCycle ? "admin-gui.reward-cycle-cumulative-on" : "admin-gui.reward-cycle-cumulative-off", Map.of(),
+                "admin-gui.reward-cycle-toggle-lore", Map.of()));
         inv.setItem(51, GuiUtils.langButton(mm, Material.NETHER_STAR,
                 "admin-gui.reward-add-cumulative-name", Map.of(),
                 "admin-gui.reward-add-cumulative-lore", Map.of()));
@@ -120,6 +137,8 @@ public class AdminRewardMenu {
             inv.setItem(47, GuiUtils.langButton(mm, enabled ? Material.LIME_DYE : Material.GRAY_DYE,
                     enabled ? "admin-gui.reward-daily-on" : "admin-gui.reward-daily-off", Map.of(),
                     "admin-gui.click-toggle-lore", Map.of()));
+        } else {
+            inv.setItem(47, buildMilestoneCycleButton(mm, cfg, sectionPath));
         }
 
         List<String> boundPacks = cfg.getStringList(sectionPath + ".packs");
@@ -159,8 +178,18 @@ public class AdminRewardMenu {
             openList(player, page - 1);
         } else if (slot == 47) {
             promptNewMilestone(player, "streak", page);
+        } else if (slot == 48) {
+            var mainCfg = coordinator.getConfigManager().getConfig();
+            mainCfg.set("check-in.milestone-cycle.streak", !coordinator.getConfigManager().isStreakMilestoneCycleEnabled());
+            coordinator.getConfigManager().saveMainConfig();
+            openList(player, page);
         } else if (slot == 49) {
             coordinator.openMain(player);
+        } else if (slot == 50) {
+            var mainCfg = coordinator.getConfigManager().getConfig();
+            mainCfg.set("check-in.milestone-cycle.cumulative", !coordinator.getConfigManager().isCumulativeMilestoneCycleEnabled());
+            coordinator.getConfigManager().saveMainConfig();
+            openList(player, page);
         } else if (slot == 51) {
             promptNewMilestone(player, "cumulative", page);
         } else if (slot == 53 && (page + 1) * PAGE_SIZE < sections.size()) {
@@ -211,6 +240,17 @@ public class AdminRewardMenu {
             openList(player, returnListPage);
         } else if (rawSlot == 47 && "daily".equals(path)) {
             cfg.set("daily.enabled", !cfg.getBoolean("daily.enabled", true));
+            coordinator.getConfigManager().saveRewardsConfig();
+            openEdit(player, path, returnListPage);
+        } else if (rawSlot == 47 && !"daily".equals(path)) {
+            String cyclePath = path + ".cycle";
+            if (!cfg.isSet(cyclePath)) {
+                cfg.set(cyclePath, true);
+            } else if (cfg.getBoolean(cyclePath)) {
+                cfg.set(cyclePath, false);
+            } else {
+                cfg.set(cyclePath, null);
+            }
             coordinator.getConfigManager().saveRewardsConfig();
             openEdit(player, path, returnListPage);
         } else if (rawSlot == 48) {
@@ -280,6 +320,24 @@ public class AdminRewardMenu {
             openEdit(player, path, page);
             return null;
         }, () -> openList(player, page));
+    }
+
+    private ItemStack buildMilestoneCycleButton(MessageManager mm,
+                                                org.bukkit.configuration.file.FileConfiguration cfg,
+                                                String sectionPath) {
+        String rootKey = sectionPath.startsWith("streak.") ? "streak" : "cumulative";
+        String cyclePath = sectionPath + ".cycle";
+        if (!cfg.isSet(cyclePath)) {
+            boolean inherited = MilestoneHelper.isTypeCycleEnabled(coordinator.getConfigManager(), rootKey);
+            String state = mm.getPlain(inherited ? "admin-gui.enabled" : "admin-gui.disabled", Map.of());
+            return GuiUtils.langButton(mm, Material.REPEATER,
+                    "admin-gui.reward-cycle-inherit", Map.of("%state%", state),
+                    "admin-gui.reward-cycle-item-lore", Map.of());
+        }
+        boolean forced = cfg.getBoolean(cyclePath);
+        return GuiUtils.langButton(mm, forced ? Material.LIME_DYE : Material.GRAY_DYE,
+                forced ? "admin-gui.reward-cycle-forced-on" : "admin-gui.reward-cycle-forced-off", Map.of(),
+                "admin-gui.reward-cycle-item-lore", Map.of());
     }
 
     private ItemStack buildBoundButton(MessageManager mm, Material mat, String nameKey, String loreKey, List<String> boundIds) {

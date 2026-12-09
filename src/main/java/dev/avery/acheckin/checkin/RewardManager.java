@@ -48,16 +48,22 @@ public class RewardManager {
             executeRewardSection(player, dailySec, streak, totalDays);
         }
 
-        ConfigurationSection streakSec = rewards.getConfigurationSection("streak." + streak);
-        if (streakSec != null) {
+        List<MilestoneHelper.MilestoneEntry> streakMatches =
+                MilestoneHelper.findMatchingMilestones(rewards, configManager, "streak", streak);
+        if (!streakMatches.isEmpty()) {
             messageManager.send(player, "checkin.milestone-streak", Map.of("%streak%", String.valueOf(streak)));
-            executeRewardSection(player, streakSec, streak, totalDays);
+            for (MilestoneHelper.MilestoneEntry entry : streakMatches) {
+                executeRewardSection(player, entry.section(), streak, totalDays);
+            }
         }
 
-        ConfigurationSection cumulativeSec = rewards.getConfigurationSection("cumulative." + totalDays);
-        if (cumulativeSec != null) {
+        List<MilestoneHelper.MilestoneEntry> cumulativeMatches =
+                MilestoneHelper.findMatchingMilestones(rewards, configManager, "cumulative", totalDays);
+        if (!cumulativeMatches.isEmpty()) {
             messageManager.send(player, "checkin.milestone-cumulative", Map.of("%total%", String.valueOf(totalDays)));
-            executeRewardSection(player, cumulativeSec, streak, totalDays);
+            for (MilestoneHelper.MilestoneEntry entry : cumulativeMatches) {
+                executeRewardSection(player, entry.section(), streak, totalDays);
+            }
         }
 
         grantHolidayRewards(player, streak, totalDays);

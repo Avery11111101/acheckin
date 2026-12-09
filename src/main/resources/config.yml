@@ -15,6 +15,12 @@ check-in:
   cooldown-hours: 24
   # COOLDOWN_24H 模式下的連續簽到容錯寬限小時數
   grace-hours: 24
+  # 里程碑循環機制（開啟後，達成 N 天里程碑會於 N、2N、3N... 天重複觸發）
+  milestone-cycle:
+    # 是否開啟「連續簽到」里程碑循環
+    streak: false
+    # 是否開啟「累積簽到」里程碑循環
+    cumulative: false
 
   # 玩家登入時若尚未簽到是否發送提醒
   join-notify:

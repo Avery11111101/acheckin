@@ -117,6 +117,8 @@
 | `check-in.utc-reset-time` | `"00:00"` | `UTC_DAILY` 模式下每日重置時間（24 小時制 `HH:mm`） |
 | `check-in.cooldown-hours` | `24` | `COOLDOWN_24H` 模式下的簽到冷卻小時數 |
 | `check-in.grace-hours` | `24` | `COOLDOWN_24H` 模式下的連續簽到容錯寬限小時數 |
+| `check-in.milestone-cycle.streak` | `false` | 是否開啟「連續簽到」里程碑循環（開啟後 `N` 天里程碑於 `N`、`2N`、`3N`... 天重複觸發） |
+| `check-in.milestone-cycle.cumulative` | `false` | 是否開啟「累積簽到」里程碑循環（開啟後 `N` 天里程碑於 `N`、`2N`、`3N`... 天重複觸發） |
 | `check-in.join-notify.enabled` | `true` | 玩家登入時若尚未簽到是否發送提醒 |
 | `check-in.join-notify.title` | `true` | 登入未簽到時是否同時顯示今日簽到／節日活動全幅 Title |
 | `check-in.join-notify.delay-ticks` | `20` | 登入後延遲發送提醒的 tick 數（20 ticks = 1 秒） |
@@ -135,7 +137,7 @@
 
 ### 其他設定檔
 
-- **`rewards.yml`**：每日基礎獎勵、連續簽到里程碑獎勵與累積簽到獎勵（支援無損 NBT 物品、指令、禮包與禮物盒）。
+- **`rewards.yml`**：每日基礎獎勵、連續簽到里程碑獎勵與累積簽到獎勵（支援無損 NBT 物品、指令、禮包、禮物盒，以及單項 `cycle: true/false` 覆寫循環設定）。
 - **`packs.yml`**：各禮包的顯示名稱、發放模式（`RANDOM` / `ALL`）、有效期限、權重項目、外觀貼圖與商店售價／限購次數。
 - **`holidays.yml`**：節日簽到活動日期區間（`MM-dd`）與疊加獎勵設定。
 - **`lang/zh_TW.yml`、`lang/en_US.yml`**：所有遊戲內提示訊息、GUI 介面與 Discord Webhook 通知文字模板。

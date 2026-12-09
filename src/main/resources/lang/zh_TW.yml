@@ -259,6 +259,8 @@ admin-gui:
   cfg-updater-mode-lore:
     - "<gray>目前：<yellow>%value%</yellow></gray>"
     - "<green>點擊切換 DIRECT / UPDATE_FOLDER</green>"
+  cfg-cycle-streak: "連續簽到里程碑循環"
+  cfg-cycle-cumulative: "累積簽到里程碑循環"
 
   # 獎勵與里程碑
   reward-section-daily: "<yellow><bold>每日基礎簽到獎勵</bold></yellow>"
@@ -287,6 +289,20 @@ admin-gui:
   reward-delete-name: "<red>刪除此里程碑</red>"
   reward-delete-lore:
     - "<red>點擊後於聊天室確認刪除</red>"
+  reward-list-cycle-on: "<green>循環領取：已開啟（每 N 天重複）</green>"
+  reward-list-cycle-off: "<gray>循環領取：已關閉（僅限單次）</gray>"
+  reward-cycle-streak-on: "<green>連續里程碑循環：已開啟</green>"
+  reward-cycle-streak-off: "<gray>連續里程碑循環：已關閉</gray>"
+  reward-cycle-cumulative-on: "<green>累積里程碑循環：已開啟</green>"
+  reward-cycle-cumulative-off: "<gray>累積里程碑循環：已關閉</gray>"
+  reward-cycle-toggle-lore:
+    - "<gray>開啟後，N 天里程碑將於 N、2N、3N... 天重複觸發</gray>"
+    - "<green>點擊切換全域開關</green>"
+  reward-cycle-inherit: "<aqua>循環設定：跟隨全域（%state%）</aqua>"
+  reward-cycle-forced-on: "<green>循環設定：強制開啟</green>"
+  reward-cycle-forced-off: "<red>循環設定：強制關閉</red>"
+  reward-cycle-item-lore:
+    - "<gray>點擊切換：跟隨全域 → 強制開啟 → 強制關閉</gray>"
 
   # 節日活動
   holiday-list-item-on: "<green>✔ %id%</green>"

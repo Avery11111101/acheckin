@@ -135,6 +135,14 @@ public class ConfigManager {
         return Math.max(0L, getConfig().getLong("check-in.grace-hours", 24L));
     }
 
+    public boolean isStreakMilestoneCycleEnabled() {
+        return getConfig().getBoolean("check-in.milestone-cycle.streak", false);
+    }
+
+    public boolean isCumulativeMilestoneCycleEnabled() {
+        return getConfig().getBoolean("check-in.milestone-cycle.cumulative", false);
+    }
+
     public boolean isJoinNotifyEnabled() {
         return getConfig().getBoolean("check-in.join-notify.enabled", true);
     }

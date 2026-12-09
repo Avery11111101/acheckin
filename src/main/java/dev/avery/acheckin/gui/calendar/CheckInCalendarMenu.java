@@ -3,6 +3,7 @@ package dev.avery.acheckin.gui.calendar;
 import dev.avery.acheckin.checkin.CheckInManager;
 import dev.avery.acheckin.checkin.HolidayEvent;
 import dev.avery.acheckin.checkin.HolidayManager;
+import dev.avery.acheckin.checkin.MilestoneHelper;
 import dev.avery.acheckin.config.ConfigManager;
 import dev.avery.acheckin.gui.GuiUtils;
 import dev.avery.acheckin.gui.shop.PackShopMenu;
@@ -218,8 +219,10 @@ public class CheckInCalendarMenu implements Listener {
             lore.add(messageManager.get("calendar.summary-status", Map.of("%status%", statusRaw))
                     .decoration(TextDecoration.ITALIC, false));
 
-            MilestoneInfo nextStreak = findNextMilestone("streak", data.streak());
-            MilestoneInfo nextCumulative = findNextMilestone("cumulative", data.totalDays());
+            MilestoneHelper.MilestoneEntry nextStreak = MilestoneHelper.findNextMilestone(
+                    configManager.getRewardsConfig(), configManager, "streak", data.streak());
+            MilestoneHelper.MilestoneEntry nextCumulative = MilestoneHelper.findNextMilestone(
+                    configManager.getRewardsConfig(), configManager, "cumulative", data.totalDays());
             String milestoneText = formatNextMilestoneText(nextStreak, nextCumulative, isZh);
             lore.add(messageManager.get("calendar.milestone-next", Map.of("%milestone%", milestoneText))
                     .decoration(TextDecoration.ITALIC, false));
@@ -284,30 +287,9 @@ public class CheckInCalendarMenu implements Listener {
         return item;
     }
 
-    private record MilestoneInfo(int targetDays, ConfigurationSection section) {}
-
-    private MilestoneInfo findNextMilestone(String rootKey, int currentDays) {
-        ConfigurationSection root = configManager.getRewardsConfig().getConfigurationSection(rootKey);
-        if (root == null) return null;
-        int bestDay = Integer.MAX_VALUE;
-        ConfigurationSection bestSec = null;
-        for (String key : root.getKeys(false)) {
-            try {
-                int day = Integer.parseInt(key);
-                if (day > currentDays && day < bestDay) {
-                    ConfigurationSection sec = root.getConfigurationSection(key);
-                    if (sec != null) {
-                        bestDay = day;
-                        bestSec = sec;
-                    }
-                }
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return bestSec != null ? new MilestoneInfo(bestDay, bestSec) : null;
-    }
-
-    private String formatNextMilestoneText(MilestoneInfo nextStreak, MilestoneInfo nextCumulative, boolean isZh) {
+    private String formatNextMilestoneText(MilestoneHelper.MilestoneEntry nextStreak,
+                                            MilestoneHelper.MilestoneEntry nextCumulative,
+                                            boolean isZh) {
         List<String> parts = new ArrayList<>(2);
         if (nextStreak != null) {
             parts.add(isZh ? "連續 " + nextStreak.targetDays() + " 天" : nextStreak.targetDays() + "-day streak");
@@ -321,7 +303,7 @@ public class CheckInCalendarMenu implements Listener {
         return String.join(isZh ? " ｜ " : " | ", parts);
     }
 
-    private void appendMilestonePreviewLines(List<Component> lore, MilestoneInfo info, boolean isStreak, boolean isZh) {
+    private void appendMilestonePreviewLines(List<Component> lore, MilestoneHelper.MilestoneEntry info, boolean isStreak, boolean isZh) {
         if (info == null) return;
         ConfigurationSection sec = info.section();
         int itemsCount = sec.getStringList("items").size();

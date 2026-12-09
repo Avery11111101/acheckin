@@ -259,6 +259,8 @@ admin-gui:
   cfg-updater-mode-lore:
     - "<gray>Current: <yellow>%value%</yellow></gray>"
     - "<green>Click to switch DIRECT / UPDATE_FOLDER</green>"
+  cfg-cycle-streak: "Streak Milestone Cycle"
+  cfg-cycle-cumulative: "Cumulative Milestone Cycle"
 
   # Rewards & Milestones
   reward-section-daily: "<yellow><bold>Daily Base Reward</bold></yellow>"
@@ -287,6 +289,20 @@ admin-gui:
   reward-delete-name: "<red>Delete This Milestone</red>"
   reward-delete-lore:
     - "<red>Click to confirm deletion in chat</red>"
+  reward-list-cycle-on: "<green>Cycle: Enabled (Repeats every N days)</green>"
+  reward-list-cycle-off: "<gray>Cycle: Disabled (One-time only)</gray>"
+  reward-cycle-streak-on: "<green>Streak Milestone Cycle: Enabled</green>"
+  reward-cycle-streak-off: "<gray>Streak Milestone Cycle: Disabled</gray>"
+  reward-cycle-cumulative-on: "<green>Cumulative Milestone Cycle: Enabled</green>"
+  reward-cycle-cumulative-off: "<gray>Cumulative Milestone Cycle: Disabled</gray>"
+  reward-cycle-toggle-lore:
+    - "<gray>When enabled, an N-day milestone repeats at N, 2N, 3N...</gray>"
+    - "<green>Click to toggle global setting</green>"
+  reward-cycle-inherit: "<aqua>Cycle Mode: Inherit Global (%state%)</aqua>"
+  reward-cycle-forced-on: "<green>Cycle Mode: Forced On</green>"
+  reward-cycle-forced-off: "<red>Cycle Mode: Forced Off</red>"
+  reward-cycle-item-lore:
+    - "<gray>Click to cycle: Inherit Global -> Forced On -> Forced Off</gray>"
 
   # Holiday Events
   holiday-list-item-on: "<green>✔ %id%</green>"
