@@ -1,5 +1,6 @@
 package dev.avery.acheckin.storage;
 
+import dev.avery.acheckin.pack.DrawAnimationMode;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -202,5 +203,20 @@ class DatabaseManagerTest {
                 assertEquals(22, rs.getInt("total_days"));
             }
         }
+    }
+
+    @Test
+    void playerDrawAnimationModeCanBeSavedUpdatedAndReset() {
+        UUID uuid = UUID.randomUUID();
+        assertEquals(Optional.empty(), db.getPlayerDrawAnimationMode(uuid).join());
+
+        db.setPlayerDrawAnimationMode(uuid, DrawAnimationMode.TRUE_RANDOM).join();
+        assertEquals(Optional.of(DrawAnimationMode.TRUE_RANDOM), db.getPlayerDrawAnimationMode(uuid).join());
+
+        db.setPlayerDrawAnimationMode(uuid, DrawAnimationMode.PSEUDO_RANDOM).join();
+        assertEquals(Optional.of(DrawAnimationMode.PSEUDO_RANDOM), db.getPlayerDrawAnimationMode(uuid).join());
+
+        db.setPlayerDrawAnimationMode(uuid, null).join();
+        assertEquals(Optional.empty(), db.getPlayerDrawAnimationMode(uuid).join());
     }
 }

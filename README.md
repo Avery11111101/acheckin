@@ -85,6 +85,7 @@
 | `/acheckin calendar` | `/acheckin menu` | 開啟當月（UTC）簽到日曆與進度總覽 GUI | `acheckin.use` |
 | `/acheckin shop` | - | 開啟禮包商店 GUI 購買禮包 | `acheckin.shop`（預設所有玩家） |
 | `/acheckin preview <禮包ID>` | - | 預覽指定禮包的內容物與抽取機率 | `acheckin.preview`（預設所有玩家） |
+| `/acheckin animation [pseudo\|true\|default]` | - | 查看或切換個人抽獎動畫模式（僅結果隨機俄羅斯轉盤／跳動真隨機／跟隨全域預設） | `acheckin.use` |
 
 ### 管理員指令
 
@@ -134,6 +135,7 @@
 | `updater.enabled` | `true` | 是否啟用 GitHub Release 自動更新檢查與下載功能 |
 | `updater.notify-admin-on-join` | `true` | 擁有 `acheckin.admin` 權限的管理員登入時是否提醒有新版本 |
 | `updater.replace-mode` | `"DIRECT"` | 更新替換模式：`DIRECT`（直接覆寫執行中 JAR，被鎖定時退回 `plugins/update/`）或 `UPDATE_FOLDER` |
+| `pack-draw.default-animation-mode` | `"PSEUDO_RANDOM"` | 全域預設抽獎動畫模式：`PSEUDO_RANDOM`（僅結果隨機／俄羅斯轉盤）或 `TRUE_RANDOM`（跳動真隨機） |
 
 ### 其他設定檔
 
@@ -147,7 +149,7 @@
 ## 📝 更新日誌 (Changelog)
 
 ### v1.3.0
-- 🎰 **6×9 箱子抽獎動畫**：`RANDOM` 模式禮包於預覽介面開啟、商店直接購買開包及簽到／節日獎勵開包時，播放中央 28 格物品隨機跳動減速收斂至正中央的抽獎動畫（`ALL` 固定全領與 `Shift + 右鍵` 維持無動畫快速開啟）。
+- 🎰 **6×9 箱子雙模式抽獎動畫（預設俄羅斯轉盤）**：`RANDOM` 模式禮包預設採用「僅結果隨機（俄羅斯轉盤）」順時針 18 格環形軌道動畫與中央即時預覽，並保留「跳動真隨機」模式；動畫介面 `slot 52` 支援即時切換並明確標註「跳動為固定轉盤／跳動真隨機」，另提供 `/acheckin animation` 指令與管理員全域預設設定。
 - 🎲 **可驗證隨機種子與聊天室檢視**：抽獎種子由「商品名稱 + 伺服器 UTC 時間 + 伺服器運作時間 + `random.org` 真隨機數（逾時自動降級 `SecureRandom`）」組成；抽獎箱右下角固定顯示種子按鈕，點擊可於聊天室完整檢視並一鍵複製。
 - 🔁 **里程碑循環觸發機制**：支援連續簽到與累積簽到里程碑依倍數循環觸發（支援全域開關與單項覆寫）。
 - 🧪 **測試擴充**：新增隨機種子產生器與確定性抽獎單元測試，全專案共 `43/43` 單元測試通過。

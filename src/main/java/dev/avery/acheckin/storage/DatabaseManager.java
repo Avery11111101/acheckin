@@ -1,5 +1,6 @@
 package dev.avery.acheckin.storage;
 
+import dev.avery.acheckin.pack.DrawAnimationMode;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
@@ -78,6 +79,12 @@ public class DatabaseManager {
                                 purchase_date TEXT NOT NULL,
                                 count INTEGER NOT NULL DEFAULT 0,
                                 PRIMARY KEY (uuid, pack_id, purchase_date)
+                            )
+                        """);
+                        stmt.execute("""
+                            CREATE TABLE IF NOT EXISTS player_settings (
+                                uuid TEXT PRIMARY KEY,
+                                draw_animation_mode TEXT
                             )
                         """);
                     }
@@ -490,6 +497,60 @@ public class DatabaseManager {
             }
         }
         return new int[]{daily, total};
+    }
+
+    /**
+     * 查詢玩家的抽獎動畫模式偏好；若未設定則回傳 {@link Optional#empty()}（表示跟隨全域預設）。
+     */
+    public CompletableFuture<Optional<DrawAnimationMode>> getPlayerDrawAnimationMode(UUID uuid) {
+        return supplyDbAsync(() -> {
+            String sql = "SELECT draw_animation_mode FROM player_settings WHERE uuid = ?";
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        return Optional.ofNullable(DrawAnimationMode.fromNullable(rs.getString("draw_animation_mode")));
+                    }
+                }
+                return Optional.empty();
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to query player draw animation mode: " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * 更新或重設玩家的抽獎動畫模式偏好；傳入 {@code null} 代表恢復跟隨全域預設。
+     */
+    public CompletableFuture<Void> setPlayerDrawAnimationMode(UUID uuid, DrawAnimationMode mode) {
+        return runDbAsync(() -> {
+            if (mode == null) {
+                String sql = "DELETE FROM player_settings WHERE uuid = ?";
+                try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                    ps.setString(1, uuid.toString());
+                    ps.executeUpdate();
+                } catch (SQLException e) {
+                    plugin.getLogger().severe("Failed to reset player draw animation mode: " + e.getMessage());
+                    throw new CompletionException(e);
+                }
+                return;
+            }
+            String sql = """
+                INSERT INTO player_settings (uuid, draw_animation_mode)
+                VALUES (?, ?)
+                ON CONFLICT(uuid) DO UPDATE SET
+                    draw_animation_mode = excluded.draw_animation_mode
+            """;
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, mode.name());
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to save player draw animation mode: " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
     }
 
     public void close() {

@@ -4,6 +4,7 @@ import dev.avery.acheckin.checkin.CheckInManager;
 import dev.avery.acheckin.gui.ChatPromptManager;
 import dev.avery.acheckin.gui.GuiUtils;
 import dev.avery.acheckin.i18n.MessageManager;
+import dev.avery.acheckin.pack.DrawAnimationMode;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -134,11 +135,20 @@ public class AdminConfigMenu {
                 "admin-gui.cfg-updater-mode-name", Map.of(),
                 "admin-gui.cfg-updater-mode-lore", Map.of("%value%", replaceMode)));
 
-        // Row 4：里程碑循環設定
+        // Row 4：里程碑循環設定與抽獎動畫全域預設
         inv.setItem(36, toggleButton(mm, "admin-gui.cfg-cycle-streak",
                 cfg.getBoolean("check-in.milestone-cycle.streak", false)));
         inv.setItem(37, toggleButton(mm, "admin-gui.cfg-cycle-cumulative",
                 cfg.getBoolean("check-in.milestone-cycle.cumulative", false)));
+
+        DrawAnimationMode defaultAnimMode = DrawAnimationMode.fromConfig(
+                cfg.getString("pack-draw.default-animation-mode", "PSEUDO_RANDOM"));
+        String animLabelKey = defaultAnimMode == DrawAnimationMode.TRUE_RANDOM
+                ? "pack.draw-mode-true-name"
+                : "pack.draw-mode-pseudo-name";
+        inv.setItem(38, GuiUtils.langButton(mm, Material.COMPASS,
+                "admin-gui.cfg-draw-anim-name", Map.of(),
+                "admin-gui.cfg-draw-anim-lore", Map.of("%value%", mm.getPlain(animLabelKey, Map.of()))));
 
         GuiUtils.fillRow(inv, 45, Material.GRAY_STAINED_GLASS_PANE);
         inv.setItem(45, GuiUtils.button(Material.OAK_DOOR, mm.get("admin-gui.back-main"), List.of()));
@@ -256,6 +266,12 @@ public class AdminConfigMenu {
             }
             case 36 -> togglePath(player, "check-in.milestone-cycle.streak", false, false, false);
             case 37 -> togglePath(player, "check-in.milestone-cycle.cumulative", false, false, false);
+            case 38 -> {
+                DrawAnimationMode current = DrawAnimationMode.fromConfig(
+                        cfg.getString("pack-draw.default-animation-mode", "PSEUDO_RANDOM"));
+                cfg.set("pack-draw.default-animation-mode", current.toggle().name());
+                saveAndRefresh(player, false, false);
+            }
         }
     }
 

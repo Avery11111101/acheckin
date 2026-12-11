@@ -2,13 +2,15 @@ package dev.avery.acheckin.pack;
 
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
- * 6x9 抽獎動畫箱的 InventoryHolder，保存本次抽獎種子、預定中獎項目與結算狀態。
+ * 6x9 抽獎動畫箱的 InventoryHolder，保存本次抽獎種子、預定中獎項目、動畫模式與結算狀態。
  */
 public class PackDrawAnimationHolder implements InventoryHolder {
     private final UUID playerUuid;
@@ -18,6 +20,15 @@ public class PackDrawAnimationHolder implements InventoryHolder {
     private final boolean isGiftBox;
     private final int streak;
     private final int totalDays;
+    private final List<ItemStack> displayPool;
+    private final List<ItemStack> ringItems;
+    private final int targetRingIndex;
+    private final int totalRouletteSteps;
+
+    private DrawAnimationMode animationMode;
+    private int rouletteStep = 0;
+    private int tickStep = 0;
+    private int nextMoveTick = 0;
 
     private Inventory inventory;
     private BukkitTask task;
@@ -31,7 +42,12 @@ public class PackDrawAnimationHolder implements InventoryHolder {
             PackEntry chosenEntry,
             boolean isGiftBox,
             int streak,
-            int totalDays
+            int totalDays,
+            DrawAnimationMode initialMode,
+            List<ItemStack> displayPool,
+            List<ItemStack> ringItems,
+            int targetRingIndex,
+            int totalRouletteSteps
     ) {
         this.playerUuid = playerUuid;
         this.pack = pack;
@@ -40,6 +56,11 @@ public class PackDrawAnimationHolder implements InventoryHolder {
         this.isGiftBox = isGiftBox;
         this.streak = streak;
         this.totalDays = totalDays;
+        this.animationMode = initialMode;
+        this.displayPool = List.copyOf(displayPool);
+        this.ringItems = List.copyOf(ringItems);
+        this.targetRingIndex = targetRingIndex;
+        this.totalRouletteSteps = totalRouletteSteps;
     }
 
     public UUID getPlayerUuid() {
@@ -68,6 +89,54 @@ public class PackDrawAnimationHolder implements InventoryHolder {
 
     public int getTotalDays() {
         return totalDays;
+    }
+
+    public List<ItemStack> getDisplayPool() {
+        return displayPool;
+    }
+
+    public List<ItemStack> getRingItems() {
+        return ringItems;
+    }
+
+    public int getTargetRingIndex() {
+        return targetRingIndex;
+    }
+
+    public int getTotalRouletteSteps() {
+        return totalRouletteSteps;
+    }
+
+    public DrawAnimationMode getAnimationMode() {
+        return animationMode;
+    }
+
+    public void setAnimationMode(DrawAnimationMode animationMode) {
+        this.animationMode = animationMode;
+    }
+
+    public int getRouletteStep() {
+        return rouletteStep;
+    }
+
+    public void setRouletteStep(int rouletteStep) {
+        this.rouletteStep = rouletteStep;
+    }
+
+    public int getTickStep() {
+        return tickStep;
+    }
+
+    public void setTickStep(int tickStep) {
+        this.tickStep = tickStep;
+    }
+
+    public int getNextMoveTick() {
+        return nextMoveTick;
+    }
+
+    public void setNextMoveTick(int nextMoveTick) {
+        this.nextMoveTick = nextMoveTick;
     }
 
     public void setInventory(Inventory inventory) {

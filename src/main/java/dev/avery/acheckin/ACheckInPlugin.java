@@ -50,7 +50,9 @@ public class ACheckInPlugin extends JavaPlugin {
         EconomyService economyService = new EconomyService(this);
         PackManager packManager = new PackManager(this, configManager, messageManager, webhookService);
         drawSeedGenerator = new DrawSeedGenerator(getLogger());
-        drawAnimationMenu = new PackDrawAnimationMenu(this, messageManager, packManager, drawSeedGenerator);
+        drawAnimationMenu = new PackDrawAnimationMenu(
+                this, configManager, messageManager, packManager, drawSeedGenerator, databaseManager
+        );
         packManager.setDrawAnimationMenu(drawAnimationMenu);
         HolidayManager holidayManager = new HolidayManager(this, configManager);
         RewardManager rewardManager = new RewardManager(this, configManager, messageManager, packManager, databaseManager, holidayManager);
@@ -82,7 +84,7 @@ public class ACheckInPlugin extends JavaPlugin {
 
         ACheckInCommand command = new ACheckInCommand(
                 this, configManager, messageManager, databaseManager, checkInManager,
-                packManager, updater, holidayManager, economyService, adminPanel, packShopMenu
+                packManager, updater, holidayManager, economyService, adminPanel, packShopMenu, drawAnimationMenu
         );
         command.setCalendarOpener(calendarMenu::open);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, commands ->

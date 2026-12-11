@@ -13,6 +13,8 @@ import dev.avery.acheckin.economy.EconomyService;
 import dev.avery.acheckin.gui.admin.AdminPanelCoordinator;
 import dev.avery.acheckin.gui.shop.PackShopMenu;
 import dev.avery.acheckin.i18n.MessageManager;
+import dev.avery.acheckin.pack.DrawAnimationMode;
+import dev.avery.acheckin.pack.PackDrawAnimationMenu;
 import dev.avery.acheckin.pack.PackManager;
 import dev.avery.acheckin.pack.RandomPack;
 import dev.avery.acheckin.storage.DatabaseManager;
@@ -52,13 +54,15 @@ public class ACheckInCommand {
     private final EconomyService economyService;
     private final AdminPanelCoordinator adminPanel;
     private final PackShopMenu packShopMenu;
+    private final PackDrawAnimationMenu drawAnimationMenu;
     private volatile Consumer<Player> calendarOpener;
 
     public ACheckInCommand(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                            DatabaseManager databaseManager, CheckInManager checkInManager,
                            PackManager packManager, GitHubUpdater updater,
                            HolidayManager holidayManager, EconomyService economyService,
-                           AdminPanelCoordinator adminPanel, PackShopMenu packShopMenu) {
+                           AdminPanelCoordinator adminPanel, PackShopMenu packShopMenu,
+                           PackDrawAnimationMenu drawAnimationMenu) {
         this.plugin = plugin;
         this.configManager = configManager;
         this.messageManager = messageManager;
@@ -70,6 +74,7 @@ public class ACheckInCommand {
         this.economyService = economyService;
         this.adminPanel = adminPanel;
         this.packShopMenu = packShopMenu;
+        this.drawAnimationMenu = drawAnimationMenu;
     }
 
     /**
@@ -106,6 +111,25 @@ public class ACheckInCommand {
                     handleCalendarCommand(ctx.getSource().getSender());
                     return Command.SINGLE_SUCCESS;
                 }))
+                .then(Commands.literal("animation")
+                        .executes(ctx -> {
+                            handleAnimationCommand(ctx.getSource().getSender(), null);
+                            return Command.SINGLE_SUCCESS;
+                        })
+                        .then(Commands.argument("mode", StringArgumentType.word())
+                                .suggests((ctx, builder) -> {
+                                    String prefix = builder.getRemainingLowerCase();
+                                    for (String option : new String[]{"pseudo", "true", "default"}) {
+                                        if (option.startsWith(prefix)) {
+                                            builder.suggest(option);
+                                        }
+                                    }
+                                    return builder.buildFuture();
+                                })
+                                .executes(ctx -> {
+                                    handleAnimationCommand(ctx.getSource().getSender(), StringArgumentType.getString(ctx, "mode"));
+                                    return Command.SINGLE_SUCCESS;
+                                })))
                 .then(Commands.literal("shop")
                         .requires(src -> src.getSender().hasPermission("acheckin.shop") || src.getSender().hasPermission("acheckin.admin"))
                         .executes(ctx -> {
@@ -582,5 +606,82 @@ public class ACheckInCommand {
                 }
             });
         });
+    }
+
+    private void handleAnimationCommand(CommandSender sender, String rawArg) {
+        if (!(sender instanceof Player player)) {
+            messageManager.send(sender, "admin.console-player-only");
+            return;
+        }
+        if (rawArg == null || rawArg.isBlank()) {
+            databaseManager.getPlayerDrawAnimationMode(player.getUniqueId()).whenComplete((personalOpt, err) -> {
+                if (!plugin.isEnabled()) return;
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (!player.isOnline()) return;
+                    DrawAnimationMode effective = (err == null && personalOpt != null && personalOpt.isPresent())
+                            ? personalOpt.get()
+                            : drawAnimationMenu.getGlobalDefaultMode();
+                    String sourceText = messageManager.getPlain(
+                            (err == null && personalOpt != null && personalOpt.isPresent())
+                                    ? "pack.draw-anim-source-personal"
+                                    : "pack.draw-anim-source-global",
+                            Map.of()
+                    );
+                    messageManager.send(player, "pack.draw-anim-status", Map.of(
+                            "%mode%", formatAnimModeName(effective),
+                            "%note%", formatAnimModeNote(effective),
+                            "%source%", sourceText
+                    ));
+                });
+            });
+            return;
+        }
+
+        String normalized = rawArg.trim().toLowerCase(Locale.ROOT);
+        if ("default".equals(normalized) || "reset".equals(normalized)) {
+            drawAnimationMenu.setPlayerModeAsync(player.getUniqueId(), null).whenComplete((v, err) -> {
+                if (!plugin.isEnabled()) return;
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (!player.isOnline()) return;
+                    DrawAnimationMode globalDefault = drawAnimationMenu.getGlobalDefaultMode();
+                    messageManager.send(player, "pack.draw-anim-reset", Map.of(
+                            "%mode%", formatAnimModeName(globalDefault),
+                            "%note%", formatAnimModeNote(globalDefault)
+                    ));
+                });
+            });
+            return;
+        }
+
+        DrawAnimationMode target = DrawAnimationMode.fromNullable(normalized);
+        if (target == null) {
+            messageManager.send(player, "pack.draw-anim-usage");
+            return;
+        }
+
+        drawAnimationMenu.setPlayerModeAsync(player.getUniqueId(), target).whenComplete((v, err) -> {
+            if (!plugin.isEnabled()) return;
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!player.isOnline()) return;
+                messageManager.send(player, "pack.draw-anim-set", Map.of(
+                        "%mode%", formatAnimModeName(target),
+                        "%note%", formatAnimModeNote(target)
+                ));
+            });
+        });
+    }
+
+    private String formatAnimModeName(DrawAnimationMode mode) {
+        return messageManager.getPlain(
+                mode == DrawAnimationMode.TRUE_RANDOM ? "pack.draw-mode-true-name" : "pack.draw-mode-pseudo-name",
+                Map.of()
+        );
+    }
+
+    private String formatAnimModeNote(DrawAnimationMode mode) {
+        return messageManager.getPlain(
+                mode == DrawAnimationMode.TRUE_RANDOM ? "pack.draw-mode-true-note" : "pack.draw-mode-pseudo-note",
+                Map.of()
+        );
     }
 }

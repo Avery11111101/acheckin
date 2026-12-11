@@ -73,3 +73,9 @@ updater:
   #   DIRECT        - 直接覆寫替換執行中的插件 JAR（適合搭配 plm 熱重載）；若被系統鎖定則自動改存至 plugins/update/
   #   UPDATE_FOLDER - 永遠下載至 plugins/update/，於下次重啟伺服器時套用
   replace-mode: "DIRECT"
+
+pack-draw:
+  # 全域預設抽獎動畫模式：
+  #   PSEUDO_RANDOM - 僅結果隨機（俄羅斯轉盤，位置有序不雜亂）
+  #   TRUE_RANDOM   - 跳動真隨機（位置與物品完全隨機跳動）
+  default-animation-mode: "PSEUDO_RANDOM"
