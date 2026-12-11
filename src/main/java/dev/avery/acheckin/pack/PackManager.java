@@ -33,6 +33,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -54,6 +55,7 @@ public class PackManager {
     private final NamespacedKey keyExpireAt;
 
     private final Map<String, RandomPack> packs = new LinkedHashMap<>();
+    private PackDrawAnimationMenu drawAnimationMenu;
 
     public PackManager(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager, DiscordWebhookService webhookService) {
         this.plugin = plugin;
@@ -502,9 +504,17 @@ public class PackManager {
      * 依權重隨機抽取單一有效獎勵項目（明確跳過 weight <= 0 的項目）。
      */
     public PackEntry rollEntry(RandomPack pack) {
+        return rollEntry(pack, ThreadLocalRandom.current());
+    }
+
+    /**
+     * 使用指定的隨機數產生器依權重抽取單一有效獎勵項目（供確定性種子抽獎與測試共用）。
+     */
+    public PackEntry rollEntry(RandomPack pack, Random random) {
         if (pack == null || pack.entries().isEmpty()) {
             return null;
         }
+        Random rng = random != null ? random : ThreadLocalRandom.current();
         List<PackEntry> validEntries = new ArrayList<>();
         double effectiveTotal = 0.0;
         for (PackEntry entry : pack.entries()) {
@@ -516,7 +526,7 @@ public class PackManager {
         if (validEntries.isEmpty() || effectiveTotal <= 0.0) {
             return null;
         }
-        double roll = ThreadLocalRandom.current().nextDouble() * effectiveTotal;
+        double roll = rng.nextDouble() * effectiveTotal;
         double cumulative = 0.0;
         for (PackEntry entry : validEntries) {
             cumulative += entry.weight();
@@ -525,6 +535,33 @@ public class PackManager {
             }
         }
         return validEntries.get(validEntries.size() - 1);
+    }
+
+    public String getPlainPackName(RandomPack pack) {
+        if (pack == null) return "pack";
+        String plain = messageManager.stripMiniMessageTags(pack.displayName());
+        return (plain == null || plain.isBlank()) ? pack.id() : plain;
+    }
+
+    public void setDrawAnimationMenu(PackDrawAnimationMenu drawAnimationMenu) {
+        this.drawAnimationMenu = drawAnimationMenu;
+    }
+
+    public boolean isDrawAnimationActive(UUID playerUuid) {
+        return drawAnimationMenu != null && drawAnimationMenu.isDrawingOrPending(playerUuid);
+    }
+
+    /**
+     * 若為 RANDOM 模式且已掛載抽獎動畫介面，則播放 6x9 箱子動畫抽獎；否則直接發放。
+     */
+    public void openPackAnimated(Player player, String packId, boolean isGiftBox, int streak, int totalDays) {
+        RandomPack pack = packs.get(packId);
+        if (pack != null && pack.mode() == PackMode.RANDOM && drawAnimationMenu != null
+                && !drawAnimationMenu.isDrawingOrPending(player.getUniqueId())) {
+            drawAnimationMenu.startDraw(player, packId, isGiftBox, streak, totalDays);
+            return;
+        }
+        openPackDirect(player, packId, isGiftBox, streak, totalDays);
     }
 
     public void openPackDirect(Player player, String packId, boolean isGiftBox) {
@@ -578,12 +615,38 @@ public class PackManager {
                 );
                 return;
             }
-            grantEntry(player, chosen, streak, totalDays);
-            rewardComponent = chosen.resolveDisplayComponent(miniMessage);
-            rewardLabel = chosen.resolveDisplayLabel(miniMessage);
-            fallbackId = chosen.id();
+            deliverSingleEntryResult(player, pack, chosen, isGiftBox, streak, totalDays);
+            return;
         }
 
+        notifyPackOpened(player, pack, rewardComponent, rewardLabel, fallbackId, isGiftBox);
+    }
+
+    /**
+     * 發放單一隨機抽中的獎勵項目，並播放音效、發送聊天室通知與 Discord Webhook。
+     */
+    public void deliverSingleEntryResult(
+            Player player,
+            RandomPack pack,
+            PackEntry chosen,
+            boolean isGiftBox,
+            int streak,
+            int totalDays
+    ) {
+        grantEntry(player, chosen, streak, totalDays);
+        Component rewardComponent = chosen.resolveDisplayComponent(miniMessage);
+        String rewardLabel = chosen.resolveDisplayLabel(miniMessage);
+        notifyPackOpened(player, pack, rewardComponent, rewardLabel, chosen.id(), isGiftBox);
+    }
+
+    private void notifyPackOpened(
+            Player player,
+            RandomPack pack,
+            Component rewardComponent,
+            String rewardLabel,
+            String fallbackId,
+            boolean isGiftBox
+    ) {
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.2f);
         messageManager.send(
                 player,
@@ -605,7 +668,7 @@ public class PackManager {
                 isGiftBox ? 0xAA00AA : 0x55FF55,
                 Map.of(
                         "%player%", player.getName(),
-                        "%pack%", packName.isEmpty() ? packId : packName,
+                        "%pack%", packName.isEmpty() ? pack.id() : packName,
                         "%reward%", rewardName.isEmpty() ? fallbackId : rewardName
                 )
         );

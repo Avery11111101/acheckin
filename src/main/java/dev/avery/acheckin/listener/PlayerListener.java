@@ -167,8 +167,8 @@ public class PlayerListener implements Listener {
         String packId = packManager.getGiftBoxPackId(item);
         String boxUuid = packManager.getGiftBoxUuid(item);
         if (player.isSneaking()) {
-            // Shift + 右鍵：不經預覽介面直接消耗並快速開啟禮包（適用 RANDOM 與 ALL 模式）
-            consumeAndOpenGiftBox(player, item, packId, false);
+            // Shift + 右鍵：不經預覽介面直接消耗並快速開啟禮包（適用 RANDOM 與 ALL 模式，無動畫）
+            consumeAndOpenGiftBox(player, item, packId, false, false);
             return;
         }
         packManager.openPreview(player, packId, boxUuid);
@@ -209,16 +209,23 @@ public class PlayerListener implements Listener {
                 player.closeInventory();
                 return;
             }
-            consumeAndOpenGiftBox(player, targetBox, holder.getPackId(), true);
+            consumeAndOpenGiftBox(player, targetBox, holder.getPackId(), true, true);
         }
     }
 
     /**
-     * 驗證禮包有效性後消耗 1 個禮物盒並直接發放獎勵。
+     * 驗證禮包有效性後消耗 1 個禮物盒並發放獎勵（預覽點擊可播放抽獎動畫，Shift+右鍵維持快速開啟）。
      *
      * @param closeInventory 執行前是否先關閉玩家目前開啟的預覽介面
+     * @param animated       是否播放 6x9 抽獎動畫
      */
-    private void consumeAndOpenGiftBox(Player player, ItemStack targetBox, String packId, boolean closeInventory) {
+    private void consumeAndOpenGiftBox(
+            Player player,
+            ItemStack targetBox,
+            String packId,
+            boolean closeInventory,
+            boolean animated
+    ) {
         RandomPack pack = packManager.getPack(packId);
         if (pack == null) {
             messageManager.send(player, "pack.not-found", Map.of("%pack%", packId != null ? packId : ""));
@@ -239,11 +246,21 @@ public class PlayerListener implements Listener {
             }
             return;
         }
+        if (animated && packManager.isDrawAnimationActive(player.getUniqueId())) {
+            if (closeInventory) {
+                player.closeInventory();
+            }
+            return;
+        }
         targetBox.setAmount(targetBox.getAmount() - 1);
         if (closeInventory) {
             player.closeInventory();
         }
-        packManager.openPackDirect(player, packId, true);
+        if (animated) {
+            packManager.openPackAnimated(player, packId, true, 0, 0);
+        } else {
+            packManager.openPackDirect(player, packId, true);
+        }
     }
 
     @EventHandler

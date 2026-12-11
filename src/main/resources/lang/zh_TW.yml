@@ -31,6 +31,16 @@ pack:
   preview-truncated: "<yellow>顯示上限提示</yellow>"
   preview-truncated-lore: "<gray>目前僅顯示前 <white>%shown%</white> 項（共 <white>%total%</white> 項）</gray>"
   opened: "<green>你開啟了 %pack%，獲得了 <yellow>%reward%</yellow>！</green>"
+  draw-preparing: "<aqua>正在產生隨機種子並準備抽獎中...</aqua>"
+  draw-title: "<dark_purple><bold>抽獎箱：%pack%</bold></dark_purple>"
+  draw-seed-button: "<gold><bold>本次抽獎隨機種子</bold></gold>"
+  draw-seed-button-preview: "<gray>種子摘要：<white>%seed%</white></gray>"
+  draw-seed-button-source: "<gray>隨機來源：<aqua>%source%</aqua></gray>"
+  draw-seed-button-lore: "<yellow>點擊在聊天室顯示完整種子（可點擊複製）</yellow>"
+  draw-seed-source-randomorg: "random.org 真隨機數"
+  draw-seed-source-fallback: "本機 SecureRandom 降級"
+  draw-seed-copy-hover: "<green>點擊複製完整隨機種子</green>"
+  draw-seed-chat: "<gold><bold>【本次抽獎隨機種子】</bold></gold>\n<gray>完整種子：</gray><yellow>%seed%</yellow> <dark_gray>(點擊複製)</dark_gray>\n<gray>商品名稱：<white>%pack%</white>｜伺服器時間：<white>%time%</white></gray>\n<gray>運作時間：<white>%uptime%ms</white>｜真隨機數：<white>%random%</white>（<aqua>%source%</aqua>）</gray>"
 
 giftbox:
   disabled: "<red>禮物盒功能目前已停用。</red>"

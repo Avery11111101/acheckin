@@ -472,7 +472,7 @@ public class PackShopMenu implements Listener {
                             if (configManager.isGiftBoxEnabled()) {
                                 packManager.giveItemSafe(player, giftBox);
                             } else {
-                                packManager.openPackDirect(player, latestPack.id(), false);
+                                packManager.openPackAnimated(player, latestPack.id(), false, 0, 0);
                             }
 
                             player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.2f);

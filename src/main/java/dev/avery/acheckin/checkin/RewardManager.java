@@ -167,7 +167,7 @@ public class RewardManager {
         }
 
         for (String packId : packs) {
-            packManager.openPackDirect(player, packId, false);
+            packManager.openPackAnimated(player, packId, false, streak, totalDays);
         }
 
         if (configManager.isGiftBoxEnabled()) {

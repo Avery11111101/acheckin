@@ -31,6 +31,16 @@ pack:
   preview-truncated: "<yellow>Preview Limit Notice</yellow>"
   preview-truncated-lore: "<gray>Showing first <white>%shown%</white> of <white>%total%</white> entries</gray>"
   opened: "<green>You opened %pack% and received <yellow>%reward%</yellow>!</green>"
+  draw-preparing: "<aqua>Generating random seed and preparing draw...</aqua>"
+  draw-title: "<dark_purple><bold>Drawing: %pack%</bold></dark_purple>"
+  draw-seed-button: "<gold><bold>Draw Random Seed</bold></gold>"
+  draw-seed-button-preview: "<gray>Seed Preview: <white>%seed%</white></gray>"
+  draw-seed-button-source: "<gray>Source: <aqua>%source%</aqua></gray>"
+  draw-seed-button-lore: "<yellow>Click to print full seed in chat (click to copy)</yellow>"
+  draw-seed-source-randomorg: "random.org True RNG"
+  draw-seed-source-fallback: "Local SecureRandom Fallback"
+  draw-seed-copy-hover: "<green>Click to copy full random seed</green>"
+  draw-seed-chat: "<gold><bold>[Draw Random Seed]</bold></gold>\n<gray>Full Seed: </gray><yellow>%seed%</yellow> <dark_gray>(Click to copy)</dark_gray>\n<gray>Pack: <white>%pack%</white> | Server Time: <white>%time%</white></gray>\n<gray>Uptime: <white>%uptime%ms</white> | Random: <white>%random%</white> (<aqua>%source%</aqua>)</gray>"
 
 giftbox:
   disabled: "<red>Gift boxes are currently disabled.</red>"

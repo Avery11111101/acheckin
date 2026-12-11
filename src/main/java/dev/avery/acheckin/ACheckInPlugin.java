@@ -13,6 +13,8 @@ import dev.avery.acheckin.gui.calendar.CheckInCalendarMenu;
 import dev.avery.acheckin.gui.shop.PackShopMenu;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.listener.PlayerListener;
+import dev.avery.acheckin.pack.DrawSeedGenerator;
+import dev.avery.acheckin.pack.PackDrawAnimationMenu;
 import dev.avery.acheckin.pack.PackManager;
 import dev.avery.acheckin.storage.DatabaseManager;
 import dev.avery.acheckin.updater.GitHubUpdater;
@@ -27,6 +29,8 @@ public class ACheckInPlugin extends JavaPlugin {
     private DatabaseManager databaseManager;
     private DiscordWebhookService webhookService;
     private GitHubUpdater updater;
+    private DrawSeedGenerator drawSeedGenerator;
+    private PackDrawAnimationMenu drawAnimationMenu;
 
     @Override
     public void onEnable() {
@@ -45,6 +49,9 @@ public class ACheckInPlugin extends JavaPlugin {
         webhookService = new DiscordWebhookService(this, configManager, messageManager);
         EconomyService economyService = new EconomyService(this);
         PackManager packManager = new PackManager(this, configManager, messageManager, webhookService);
+        drawSeedGenerator = new DrawSeedGenerator(getLogger());
+        drawAnimationMenu = new PackDrawAnimationMenu(this, messageManager, packManager, drawSeedGenerator);
+        packManager.setDrawAnimationMenu(drawAnimationMenu);
         HolidayManager holidayManager = new HolidayManager(this, configManager);
         RewardManager rewardManager = new RewardManager(this, configManager, messageManager, packManager, databaseManager, holidayManager);
         CheckInManager checkInManager = new CheckInManager(this, configManager, messageManager, databaseManager, rewardManager, webhookService);
@@ -71,6 +78,7 @@ public class ACheckInPlugin extends JavaPlugin {
         pm.registerEvents(new AdminGuiListener(adminPanel), this);
         pm.registerEvents(packShopMenu, this);
         pm.registerEvents(calendarMenu, this);
+        pm.registerEvents(drawAnimationMenu, this);
 
         ACheckInCommand command = new ACheckInCommand(
                 this, configManager, messageManager, databaseManager, checkInManager,
@@ -86,6 +94,20 @@ public class ACheckInPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (drawAnimationMenu != null) {
+            try {
+                drawAnimationMenu.shutdown();
+            } catch (Exception e) {
+                getLogger().warning("Failed to shutdown PackDrawAnimationMenu: " + e.getMessage());
+            }
+        }
+        if (drawSeedGenerator != null) {
+            try {
+                drawSeedGenerator.close();
+            } catch (Exception e) {
+                getLogger().warning("Failed to close DrawSeedGenerator: " + e.getMessage());
+            }
+        }
         if (updater != null) {
             try {
                 updater.close();
