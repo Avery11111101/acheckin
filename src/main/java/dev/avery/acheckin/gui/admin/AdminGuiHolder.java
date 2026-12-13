@@ -15,6 +15,7 @@ public class AdminGuiHolder implements InventoryHolder {
         PACK_EDIT,
         PACK_APPEARANCE,
         PACK_CONTENTS,
+        PACK_COST_ITEMS,
         PACK_ENTRY_EDIT,
         PACK_ENTRY_LORE,
         REWARD_LIST,
@@ -33,26 +34,40 @@ public class AdminGuiHolder implements InventoryHolder {
         DELETE
     }
 
+    public enum CostItemEditMode {
+        TOGGLE_MATCH,
+        AMOUNT,
+        DELETE
+    }
+
     private final PageType pageType;
     private final String targetId;
     private final String subKey;
     private final int page;
     private final ContentEditMode contentEditMode;
+    private final CostItemEditMode costItemEditMode;
     private final int returnListPage;
     private final String entryId;
     private Inventory inventory;
 
     public AdminGuiHolder(PageType pageType, String targetId, String subKey, int page, ContentEditMode contentEditMode) {
-        this(pageType, targetId, subKey, page, contentEditMode, 0, "");
+        this(pageType, targetId, subKey, page, contentEditMode, CostItemEditMode.TOGGLE_MATCH, 0, "");
     }
 
     public AdminGuiHolder(PageType pageType, String targetId, String subKey, int page,
                           ContentEditMode contentEditMode, int returnListPage, String entryId) {
+        this(pageType, targetId, subKey, page, contentEditMode, CostItemEditMode.TOGGLE_MATCH, returnListPage, entryId);
+    }
+
+    public AdminGuiHolder(PageType pageType, String targetId, String subKey, int page,
+                          ContentEditMode contentEditMode, CostItemEditMode costItemEditMode,
+                          int returnListPage, String entryId) {
         this.pageType = pageType;
         this.targetId = targetId != null ? targetId : "";
         this.subKey = subKey != null ? subKey : "";
         this.page = Math.max(0, page);
         this.contentEditMode = contentEditMode != null ? contentEditMode : ContentEditMode.WEIGHT;
+        this.costItemEditMode = costItemEditMode != null ? costItemEditMode : CostItemEditMode.TOGGLE_MATCH;
         this.returnListPage = Math.max(0, returnListPage);
         this.entryId = entryId != null ? entryId : "";
     }
@@ -79,6 +94,10 @@ public class AdminGuiHolder implements InventoryHolder {
 
     public ContentEditMode getContentEditMode() {
         return contentEditMode;
+    }
+
+    public CostItemEditMode getCostItemEditMode() {
+        return costItemEditMode;
     }
 
     public int getReturnListPage() {

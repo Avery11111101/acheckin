@@ -27,8 +27,11 @@
   - 完整保留物品原始 NBT / DataComponents（附魔、自訂名稱、Lore、藥水效果、頭顱材質等），支援無損序列化儲存；無自訂名稱的物品自動採用 Minecraft 原生翻譯鍵，依玩家客戶端語言顯示。
   - 支援設定禮物盒有效期限、防掉落消失，以及自訂頭顱貼圖、CustomModelData 與 Paper `item_model`。
 - **禮包商店系統**：
-  - 軟依賴整合 **Vault**（金幣）與 **PlayerPoints**（點數），支援自訂售價、每日限購與帳號總限購次數。
-  - 商店圖示即時顯示個人已購買進度（每日／總計次數與上限），購買採「左鍵提示確認 → `Shift + 左鍵` 確認購買」兩段式防誤觸機制，並支援右鍵預覽後一鍵返回商店頁面。
+  - 軟依賴整合 **Vault**（金幣）與 **PlayerPoints**（點數），支援貨幣價格與**多物品提交兌換**（兩者可並存或 `price: 0` 純物品兌換）。
+  - 管理員可於遊戲內 GUI 直接放入背包物品設定購買需求，並為每個項目獨立切換「僅比對材質 ID」或「精確比對完整 NBT/Data」。
+  - 支援自訂**每日限購數學公式**（例如 `({streak} - 1) + 5`，可用 `{streak}`、`{total_days}` 變數）與帳號總限購次數；商店圖示即時顯示個人已購進度，購買採「左鍵提示確認 → `Shift + 左鍵` 確認購買」兩段式防誤觸機制，並支援右鍵預覽後一鍵返回商店頁面。
+- **PlaceholderAPI 佔位符整合**：
+  - 軟依賴整合 **PlaceholderAPI**，提供 `%acheckin_streak%`、`%acheckin_total_days%`、`%acheckin_checked_in_today%`、`%acheckin_can_checkin%`、`%acheckin_remaining_time%` 與 `%acheckin_pack_daily_limit_<packId>%` 供其他插件使用。
 - **遊戲內雙語管理員 GUI 編輯器**：
   - 無需手動修改 YAML，透過 `/acheckin admin edit` 即可在遊戲內直接編輯全部 `config.yml` 系統設定、禮包內容／發放模式／權重／數量／Lore／指令／排序／外觀、每日與里程碑獎勵，以及節日活動。
   - 完整支援 `zh_TW` 與 `en_US` 雙語動態切換與聊天室輸入驗證重試（60 秒逾時自動退回面板）。
@@ -44,7 +47,7 @@
 
 - **伺服器核心**：Paper `26.3` / `26.4`（或相容之衍生核心）
 - **Java 版本**：Java `25` 以上
-- **選用依賴**（使用禮包商店時）：[Vault](https://www.spigotmc.org/resources/vault.34315/)、[PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
+- **選用依賴**（依需求選裝）：[Vault](https://www.spigotmc.org/resources/vault.34315/)、[PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)、[PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/)
 
 ---
 
@@ -70,7 +73,7 @@
 .\gradlew.bat build
 ```
 
-編譯與單元測試完成後的成品位於 `build/libs/acheckin-1.4.0.jar`。
+編譯與單元測試完成後的成品位於 `build/libs/acheckin-1.5.0.jar`。
 
 ---
 
@@ -140,13 +143,18 @@
 ### 其他設定檔
 
 - **`rewards.yml`**：每日基礎獎勵、連續簽到里程碑獎勵與累積簽到獎勵（支援無損 NBT 物品、指令、禮包、禮物盒，以及單項 `cycle: true/false` 覆寫循環設定）。
-- **`packs.yml`**：各禮包的顯示名稱、發放模式（`RANDOM` / `ALL`）、有效期限、權重項目、外觀貼圖與商店售價／限購次數。
+- **`packs.yml`**：各禮包的顯示名稱、發放模式（`RANDOM` / `ALL`）、有效期限、權重項目、外觀貼圖、商店售價／提交物品需求（`required-items`）與限購／公式設定。
 - **`holidays.yml`**：節日簽到活動日期區間（`MM-dd`）與疊加獎勵設定。
 - **`lang/zh_TW.yml`、`lang/en_US.yml`**：所有遊戲內提示訊息、GUI 介面與 Discord Webhook 通知文字模板。
 
 ---
 
 ## 📝 更新日誌 (Changelog)
+
+### v1.5.0
+- 🛍️ **禮包多物品提交購買與獨立比對模式**：禮包商店支援設定多項提交物品（`shop.required-items`），可與貨幣並存或設 `price: 0` 純物品兌換；管理員可於遊戲內介面直接點擊背包物品加入，並為每項獨立切換「僅比對材質 ID」或「精確比對完整 NBT」。
+- 🧮 **每日限購自訂數學公式**：`shop.daily-limit` 支援四則運算、括號與 `{streak}`、`{total_days}` 變數（例如 `({streak} - 1) + 5`），即時依玩家簽到紀錄計算當日購買上限。
+- 🔌 **PlaceholderAPI 佔位符整合**：軟依賴支援 `%acheckin_streak%`、`%acheckin_total_days%`、`%acheckin_checked_in_today%`、`%acheckin_can_checkin%`、`%acheckin_remaining_time%` 與 `%acheckin_pack_daily_limit_<packId>%`。
 
 ### v1.4.0
 - 🧩 **Paper 26.3 / 26.4 相容性支援**：擴充支援 Paper `26.3` 與 `26.4` 伺服器環境（以 `26.3` 為最低編譯基準以維持雙版本相容），並同步更新 Modrinth 自動發布目標版本清單。

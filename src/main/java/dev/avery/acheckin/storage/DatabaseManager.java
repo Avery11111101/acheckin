@@ -357,6 +357,14 @@ public class DatabaseManager {
      */
     public CompletableFuture<PurchaseAttemptStatus> tryRecordPackPurchase(
             UUID uuid, String packId, String todayDate, int dailyLimit, int totalLimit) {
+        return tryRecordPackPurchase(uuid, packId, todayDate, dailyLimit, dailyLimit > 0, totalLimit);
+    }
+
+    /**
+     * 在單一交易中原子性檢查每日與總購買上限（可明確指定是否強制執行每日上限，支援公式算出的 0 次上限）。
+     */
+    public CompletableFuture<PurchaseAttemptStatus> tryRecordPackPurchase(
+            UUID uuid, String packId, String todayDate, int dailyLimit, boolean enforceDailyLimit, int totalLimit) {
         return supplyDbAsync(() -> {
             try {
                 Connection conn = getConnection();
@@ -367,7 +375,7 @@ public class DatabaseManager {
                     int dailyCount = stats[0];
                     int totalCount = stats[1];
 
-                    if (dailyLimit > 0 && dailyCount >= dailyLimit) {
+                    if (enforceDailyLimit && dailyCount >= Math.max(0, dailyLimit)) {
                         conn.rollback();
                         return PurchaseAttemptStatus.DAILY_LIMIT;
                     }

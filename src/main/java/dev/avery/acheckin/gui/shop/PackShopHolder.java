@@ -15,6 +15,7 @@ public class PackShopHolder implements InventoryHolder {
     private final int totalPages;
     private final Map<Integer, String> slotPackIds = new HashMap<>();
     private final Map<String, int[]> packStats = new HashMap<>();
+    private final Map<String, Integer> effectiveDailyLimits = new HashMap<>();
     private Inventory inventory;
 
     public PackShopHolder(int page) {
@@ -50,6 +51,16 @@ public class PackShopHolder implements InventoryHolder {
 
     public int[] getPackStats(String packId) {
         return packStats.getOrDefault(packId, new int[]{0, 0});
+    }
+
+    public void setEffectiveDailyLimit(String packId, int limit) {
+        if (packId != null) {
+            effectiveDailyLimits.put(packId, limit);
+        }
+    }
+
+    public int getEffectiveDailyLimit(String packId) {
+        return effectiveDailyLimits.getOrDefault(packId, -1);
     }
 
     public void setInventory(Inventory inventory) {

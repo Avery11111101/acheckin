@@ -4,6 +4,7 @@ import dev.avery.acheckin.economy.CurrencyType;
 import dev.avery.acheckin.gui.GuiUtils;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.ItemSerializer;
+import dev.avery.acheckin.pack.LimitFormulaEvaluator;
 import dev.avery.acheckin.pack.PackEntry;
 import dev.avery.acheckin.pack.PackMode;
 import dev.avery.acheckin.pack.RandomPack;
@@ -32,9 +33,15 @@ public class AdminPackMenu {
     private static final int PAGE_SIZE = 45;
     private static final Pattern SAFE_ID = Pattern.compile("^[a-zA-Z0-9_-]+$");
     private final AdminPanelCoordinator coordinator;
+    private final AdminPackCostMenu costMenu;
 
     public AdminPackMenu(AdminPanelCoordinator coordinator) {
         this.coordinator = coordinator;
+        this.costMenu = new AdminPackCostMenu(coordinator);
+    }
+
+    public AdminPackCostMenu costMenu() {
+        return costMenu;
     }
 
     public void openList(Player player, int page) {
@@ -138,15 +145,25 @@ public class AdminPackMenu {
                 "admin-gui.pack-edit-price-name", Map.of(),
                 "admin-gui.pack-edit-price-lore", Map.of("%price%", priceText)));
 
-        String dailyLim = pack.dailyLimit() <= 0
-                ? mm.getPlain("admin-gui.unit-unlimited", Map.of())
-                : mm.getPlain("admin-gui.unit-times", Map.of("%value%", String.valueOf(pack.dailyLimit())));
+        String dailyExpr = pack.effectiveDailyLimitExpression();
+        String dailyLim;
+        if (!pack.hasDailyLimit()) {
+            dailyLim = mm.getPlain("admin-gui.unit-unlimited", Map.of());
+        } else if (LimitFormulaEvaluator.isStaticInteger(dailyExpr)) {
+            dailyLim = mm.getPlain("admin-gui.unit-times", Map.of("%value%", dailyExpr));
+        } else {
+            dailyLim = dailyExpr;
+        }
         String totalLim = pack.totalLimit() <= 0
                 ? mm.getPlain("admin-gui.unit-unlimited", Map.of())
                 : mm.getPlain("admin-gui.unit-times", Map.of("%value%", String.valueOf(pack.totalLimit())));
         inv.setItem(16, GuiUtils.langButton(mm, Material.HOPPER,
                 "admin-gui.pack-edit-limit-name", Map.of(),
                 "admin-gui.pack-edit-limit-lore", Map.of("%daily%", dailyLim, "%total%", totalLim)));
+
+        inv.setItem(19, GuiUtils.langButton(mm, Material.BARREL,
+                "admin-gui.pack-edit-cost-items-name", Map.of(),
+                "admin-gui.pack-edit-cost-items-lore", Map.of("%count%", String.valueOf(pack.costItems().size()))));
 
         inv.setItem(20, GuiUtils.langButton(mm, Material.COMPARATOR,
                 "admin-gui.pack-edit-mode-name", Map.of(),
@@ -408,30 +425,43 @@ public class AdminPackMenu {
             }
             case 16 -> {
                 boolean editDaily = click.isLeftClick();
-                String promptKey = editDaily ? "admin-gui.prompt-pack-daily-limit" : "admin-gui.prompt-pack-total-limit";
-                coordinator.getPromptManager().promptValidated(player, mm.getPlain(promptKey, Map.of()),
-                        input -> {
-                            int val;
-                            try {
-                                val = Integer.parseInt(input.trim());
-                            } catch (NumberFormatException e) {
-                                return mm.getPlain("admin-gui.err-invalid-number", Map.of());
-                            }
-                            if (val < 0) {
-                                return mm.getPlain("admin-gui.err-invalid-int-min", Map.of("%min%", "0"));
-                            }
-                            RandomPack cur = coordinator.getPackManager().getPack(packId);
-                            if (cur != null) {
-                                saveUpdatedPack(cur, cur.displayName(), cur.expireHours(), cur.appearanceItemBase64(),
-                                        cur.price(), cur.currency(),
-                                        editDaily ? val : cur.dailyLimit(),
-                                        editDaily ? cur.totalLimit() : val,
-                                        cur.entries());
-                            }
-                            openEdit(player, packId, returnListPage);
-                            return null;
-                        }, () -> openEdit(player, packId, returnListPage));
+                if (editDaily) {
+                    coordinator.getPromptManager().promptValidated(player, mm.getPlain("admin-gui.prompt-pack-daily-limit", Map.of()),
+                            input -> {
+                                String expr = input.trim();
+                                if (!LimitFormulaEvaluator.isValidFormula(expr)) {
+                                    return mm.getPlain("admin-gui.err-invalid-formula", Map.of());
+                                }
+                                RandomPack cur = coordinator.getPackManager().getPack(packId);
+                                if (cur != null) {
+                                    coordinator.getPackManager().savePack(cur.withDailyLimitFormula(expr));
+                                }
+                                openEdit(player, packId, returnListPage);
+                                return null;
+                            }, () -> openEdit(player, packId, returnListPage));
+                } else {
+                    coordinator.getPromptManager().promptValidated(player, mm.getPlain("admin-gui.prompt-pack-total-limit", Map.of()),
+                            input -> {
+                                int val;
+                                try {
+                                    val = Integer.parseInt(input.trim());
+                                } catch (NumberFormatException e) {
+                                    return mm.getPlain("admin-gui.err-invalid-number", Map.of());
+                                }
+                                if (val < 0) {
+                                    return mm.getPlain("admin-gui.err-invalid-int-min", Map.of("%min%", "0"));
+                                }
+                                RandomPack cur = coordinator.getPackManager().getPack(packId);
+                                if (cur != null) {
+                                    saveUpdatedPack(cur, cur.displayName(), cur.expireHours(), cur.appearanceItemBase64(),
+                                            cur.price(), cur.currency(), cur.dailyLimit(), val, cur.entries());
+                                }
+                                openEdit(player, packId, returnListPage);
+                                return null;
+                            }, () -> openEdit(player, packId, returnListPage));
+                }
             }
+            case 19 -> costMenu.open(player, packId, AdminGuiHolder.CostItemEditMode.TOGGLE_MATCH, returnListPage);
             case 20 -> {
                 saveUpdatedPack(pack, pack.displayName(), pack.mode().next(), pack.expireHours(), pack.appearanceItemBase64(),
                         pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(), pack.entries());
@@ -698,8 +728,8 @@ public class AdminPackMenu {
         RandomPack updated = new RandomPack(
                 pack.id(), displayName, mode, expireHours,
                 pack.appearanceMaterial(), pack.skullTexture(), pack.customModelData(), pack.itemModel(),
-                appBase64, price, currency, dailyLimit, totalLimit,
-                entries, totalWeight
+                appBase64, price, currency, dailyLimit, pack.dailyLimitFormula(), totalLimit,
+                pack.costItems(), entries, totalWeight
         );
         coordinator.getPackManager().savePack(updated);
     }

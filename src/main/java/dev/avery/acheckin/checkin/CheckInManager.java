@@ -32,6 +32,7 @@ public class CheckInManager {
     private final RewardManager rewardManager;
     private final DiscordWebhookService webhookService;
     private final Set<UUID> inFlightPlayers = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, PlayerCheckInData> cachedPlayerData = new ConcurrentHashMap<>();
 
     public CheckInManager(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                           DatabaseManager databaseManager, RewardManager rewardManager, DiscordWebhookService webhookService) {
@@ -41,6 +42,34 @@ public class CheckInManager {
         this.databaseManager = databaseManager;
         this.rewardManager = rewardManager;
         this.webhookService = webhookService;
+    }
+
+    public void updateCache(PlayerCheckInData data) {
+        if (data != null && data.uuid() != null) {
+            cachedPlayerData.put(data.uuid(), data);
+        }
+    }
+
+    public void invalidateCache(UUID uuid) {
+        if (uuid != null) {
+            cachedPlayerData.remove(uuid);
+        }
+    }
+
+    public PlayerCheckInData getCachedPlayerData(UUID uuid, String playerName) {
+        if (uuid == null) return PlayerCheckInData.empty(new UUID(0L, 0L), playerName != null ? playerName : "");
+        PlayerCheckInData cached = cachedPlayerData.get(uuid);
+        if (cached != null) {
+            return cached;
+        }
+        if (plugin != null && plugin.isEnabled() && playerName != null && !playerName.isBlank()) {
+            databaseManager.loadPlayer(uuid, playerName).thenAccept(data -> {
+                if (data != null) {
+                    cachedPlayerData.putIfAbsent(uuid, data);
+                }
+            });
+        }
+        return PlayerCheckInData.empty(uuid, playerName != null ? playerName : "");
     }
 
     public boolean canCheckIn(PlayerCheckInData data, long nowMillis) {
@@ -150,6 +179,7 @@ public class CheckInManager {
                         plugin.getLogger().severe("Aborted check-in reward grant due to database save failure for " + uuid + ": " + saveEx.getMessage());
                         return;
                     }
+                    updateCache(updated);
                     if (!plugin.isEnabled()) {
                         rollbackOfflineCheckIn(uuid, name, previousData);
                         return;
@@ -202,6 +232,7 @@ public class CheckInManager {
             if (rbEx != null) {
                 plugin.getLogger().severe("Failed to rollback check-in for offline player " + playerName + " (" + uuid + "): " + rbEx.getMessage());
             } else {
+                updateCache(previousData);
                 plugin.getLogger().info("Rolled back check-in for offline player " + playerName + " (" + uuid + ").");
             }
         });
@@ -238,6 +269,7 @@ public class CheckInManager {
                     }
                     return;
                 }
+                updateCache(updated);
                 if (!plugin.isEnabled()) {
                     inFlightPlayers.remove(uuid);
                     return;
@@ -326,6 +358,7 @@ public class CheckInManager {
                 plugin.getLogger().severe("Failed to reset player check-in data for " + uuid + ": " + ex.getMessage());
                 return;
             }
+            updateCache(PlayerCheckInData.empty(uuid, targetName));
             if (!plugin.isEnabled()) {
                 inFlightPlayers.remove(uuid);
                 return;
@@ -382,6 +415,7 @@ public class CheckInManager {
                     plugin.getLogger().severe("Failed to save resetCooldown data for " + uuid + ": " + saveEx.getMessage());
                     return;
                 }
+                updateCache(updated);
                 if (!plugin.isEnabled()) {
                     inFlightPlayers.remove(uuid);
                     return;

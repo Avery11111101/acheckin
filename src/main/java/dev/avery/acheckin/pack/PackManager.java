@@ -96,8 +96,46 @@ public class PackManager {
 
             double price = Math.max(0.0, sec.getDouble("shop.price", 0.0));
             CurrencyType currency = CurrencyType.parse(sec.getString("shop.currency", "VAULT"));
-            int dailyLimit = Math.max(0, sec.getInt("shop.daily-limit", 0));
+            String rawDailyLimit = sec.getString("shop.daily-limit", "");
+            String dailyLimitFormula = rawDailyLimit != null ? rawDailyLimit.trim() : "";
+            int dailyLimit = 0;
+            if (!dailyLimitFormula.isEmpty()) {
+                try {
+                    dailyLimit = Math.max(0, Integer.parseInt(dailyLimitFormula));
+                } catch (NumberFormatException ignored) {
+                }
+            }
             int totalLimit = Math.max(0, sec.getInt("shop.total-limit", 0));
+
+            List<PackCostItem> costItems = new ArrayList<>();
+            ConfigurationSection reqSec = sec.getConfigurationSection("shop.required-items");
+            if (reqSec != null) {
+                for (String reqId : reqSec.getKeys(false)) {
+                    ConfigurationSection rSec = reqSec.getConfigurationSection(reqId);
+                    if (rSec == null) continue;
+                    String itemBase64 = rSec.getString("item-base64", "");
+                    ItemStack restored = (itemBase64 != null && !itemBase64.isBlank())
+                            ? ItemSerializer.fromBase64(itemBase64)
+                            : null;
+                    boolean hasRestored = restored != null && !restored.getType().isAir();
+
+                    Material mat = rSec.contains("material")
+                            ? Material.matchMaterial(rSec.getString("material", ""))
+                            : null;
+                    if (mat == null || mat == Material.AIR || mat == Material.CAVE_AIR || mat == Material.VOID_AIR) {
+                        mat = hasRestored ? restored.getType() : Material.STONE;
+                    }
+                    int amount = Math.max(1, rSec.getInt("amount", 1));
+                    String name = rSec.contains("name")
+                            ? rSec.getString("name", mat.name())
+                            : (hasRestored ? ItemSerializer.getDisplayName(restored) : mat.name());
+                    List<String> lore = rSec.contains("lore")
+                            ? rSec.getStringList("lore")
+                            : (hasRestored ? extractLoreStrings(restored) : List.of());
+                    boolean matchNbt = rSec.getBoolean("match-nbt", hasRestored);
+                    costItems.add(new PackCostItem(reqId, mat, amount, name, lore, itemBase64, matchNbt));
+                }
+            }
 
             List<PackEntry> entries = new ArrayList<>();
             double totalWeight = 0.0;
@@ -118,7 +156,7 @@ public class PackManager {
                     Material mat = eSec.contains("material")
                             ? Material.matchMaterial(eSec.getString("material", ""))
                             : null;
-                    if (mat == null || mat.isAir()) {
+                    if (mat == null || mat == Material.AIR || mat == Material.CAVE_AIR || mat == Material.VOID_AIR) {
                         mat = hasRestored ? restored.getType() : Material.STONE;
                     }
                     int amount = Math.max(1, eSec.getInt("amount", 1));
@@ -138,8 +176,8 @@ public class PackManager {
             packs.put(packId, new RandomPack(
                     packId, displayName, mode, expireHours,
                     appMat, skullTex, cmd, itemModel, appItemBase64,
-                    price, currency, dailyLimit, totalLimit,
-                    entries, totalWeight
+                    price, currency, dailyLimit, dailyLimitFormula, totalLimit,
+                    costItems, entries, totalWeight
             ));
         }
     }
@@ -195,8 +233,8 @@ public class PackManager {
         savePack(new RandomPack(
                 pack.id(), pack.displayName(), pack.mode(), pack.expireHours(),
                 defaultMat, defaultSkull, defaultCmd, defaultItemModel, "",
-                pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(),
-                pack.entries(), pack.totalWeight()
+                pack.price(), pack.currency(), pack.dailyLimit(), pack.dailyLimitFormula(), pack.totalLimit(),
+                pack.costItems(), pack.entries(), pack.totalWeight()
         ));
     }
 
@@ -209,8 +247,8 @@ public class PackManager {
         savePack(new RandomPack(
                 pack.id(), pack.displayName(), pack.mode(), configManager.getDefaultGiftBoxExpireHours(),
                 pack.appearanceMaterial(), pack.skullTexture(), pack.customModelData(), pack.itemModel(),
-                pack.appearanceItemBase64(), pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(),
-                pack.entries(), pack.totalWeight()
+                pack.appearanceItemBase64(), pack.price(), pack.currency(), pack.dailyLimit(), pack.dailyLimitFormula(), pack.totalLimit(),
+                pack.costItems(), pack.entries(), pack.totalWeight()
         ));
     }
 
@@ -255,12 +293,37 @@ public class PackManager {
             cfg.set(base + ".appearance.item-base64", pack.appearanceItemBase64());
         }
 
-        if (pack.price() > 0.0 || pack.dailyLimit() > 0 || pack.totalLimit() > 0
+        String dailyExpr = pack.effectiveDailyLimitExpression();
+        if (pack.price() > 0.0 || pack.hasDailyLimit() || pack.totalLimit() > 0
+                || !pack.costItems().isEmpty()
                 || (pack.currency() != null && pack.currency() != CurrencyType.VAULT)) {
             cfg.set(base + ".shop.price", pack.price());
             cfg.set(base + ".shop.currency", (pack.currency() != null ? pack.currency() : CurrencyType.VAULT).name());
-            cfg.set(base + ".shop.daily-limit", pack.dailyLimit());
+            if (dailyExpr.isBlank()) {
+                cfg.set(base + ".shop.daily-limit", 0);
+            } else if (LimitFormulaEvaluator.isStaticInteger(dailyExpr)) {
+                cfg.set(base + ".shop.daily-limit", Integer.parseInt(dailyExpr));
+            } else {
+                cfg.set(base + ".shop.daily-limit", dailyExpr);
+            }
             cfg.set(base + ".shop.total-limit", pack.totalLimit());
+
+            for (PackCostItem cost : pack.costItems()) {
+                String rBase = base + ".shop.required-items." + cost.id();
+                cfg.set(rBase + ".material", cost.material().name());
+                cfg.set(rBase + ".amount", cost.amount());
+                cfg.set(rBase + ".match-nbt", cost.matchNbt());
+                if (cost.itemBase64() != null && !cost.itemBase64().isBlank()) {
+                    cfg.set(rBase + ".item-base64", cost.itemBase64());
+                } else {
+                    if (!cost.displayName().isBlank() && !cost.displayName().equals(cost.material().name())) {
+                        cfg.set(rBase + ".name", cost.displayName());
+                    }
+                    if (!cost.lore().isEmpty()) {
+                        cfg.set(rBase + ".lore", cost.lore());
+                    }
+                }
+            }
         }
 
         double totalWeight = 0.0;
@@ -295,8 +358,8 @@ public class PackManager {
                 pack.id(), pack.displayName(), pack.mode(), pack.expireHours(),
                 pack.appearanceMaterial(), pack.skullTexture(), pack.customModelData(), pack.itemModel(),
                 pack.appearanceItemBase64(),
-                pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(),
-                List.copyOf(normalizedEntries), totalWeight
+                pack.price(), pack.currency(), pack.dailyLimit(), pack.dailyLimitFormula(), pack.totalLimit(),
+                pack.costItems(), List.copyOf(normalizedEntries), totalWeight
         ));
     }
 

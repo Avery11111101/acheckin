@@ -23,6 +23,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -63,6 +64,8 @@ public class PlayerListener implements Listener {
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
+        databaseManager.loadPlayer(player.getUniqueId(), player.getName())
+                .thenAccept(checkInManager::updateCache);
 
         if (configManager.isCheckInEnabled()
                 && configManager.isJoinNotifyEnabled()
@@ -129,6 +132,11 @@ public class PlayerListener implements Listener {
         return active.stream()
                 .map(HolidayEvent::displayName)
                 .collect(Collectors.joining("<gray>、</gray>"));
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        checkInManager.invalidateCache(event.getPlayer().getUniqueId());
     }
 
     @EventHandler

@@ -4,10 +4,16 @@
 #   expire-hours: 禮物盒過期小時數；省略時繼承 config.yml 的 gift-box.default-expire-hours
 #   appearance.item-base64: 透過 /acheckin admin edit 放入的無損 NBT 禮物盒外觀（Base64）
 #   shop:
-#     price: 0.0           # 商店售價（> 0 代表上架至 /acheckin shop，0 代表不上架）
+#     price: 0.0           # 商店售價（> 0 或設定 required-items 即會上架至 /acheckin shop）
 #     currency: "VAULT"    # 幣別：VAULT（金幣）或 PLAYER_POINTS（點數）
-#     daily-limit: 0       # 每日限購次數（0 = 不限）
+#     daily-limit: 0       # 每日限購次數（0 = 不限；支援公式如 "({streak} - 1) + 5"，可用 {streak}、{total_days}）
 #     total-limit: 0       # 帳號總限購次數（0 = 不限）
+#     required-items:      # 購買需提交物品清單（可與售價並存，或 price: 0 純物品兌換）
+#       ticket:
+#         material: "PAPER"
+#         amount: 1
+#         match-nbt: true  # true = 精確比對 NBT/DataComponents；false = 僅比對材質 ID
+#         # item-base64: ""
 #   entries.<id>.item-base64: 無損 NBT 物品序列化字串（Base64，優先於 material/name/lore）
 packs:
   starter_pack:

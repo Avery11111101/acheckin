@@ -252,7 +252,8 @@ public class AdminCommandMenu {
                             coordinator.getPackManager().savePack(new RandomPack(
                                     pack.id(), pack.displayName(), pack.mode(), pack.expireHours(),
                                     pack.appearanceMaterial(), pack.skullTexture(), pack.customModelData(), pack.itemModel(),
-                                    pack.appearanceItemBase64(), pack.price(), pack.currency(), pack.dailyLimit(), pack.totalLimit(),
+                                    pack.appearanceItemBase64(), pack.price(), pack.currency(), pack.dailyLimit(),
+                                    pack.dailyLimitFormula(), pack.totalLimit(), pack.costItems(),
                                     updatedEntries, totalWeight
                             ));
                             break;

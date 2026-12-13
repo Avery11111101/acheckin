@@ -7,11 +7,13 @@ import dev.avery.acheckin.economy.EconomyService;
 import dev.avery.acheckin.gui.GuiUtils;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.ItemSerializer;
+import dev.avery.acheckin.pack.PackCostItem;
 import dev.avery.acheckin.pack.PackManager;
 import dev.avery.acheckin.pack.PackMode;
 import dev.avery.acheckin.pack.PackPreviewHolder;
 import dev.avery.acheckin.pack.RandomPack;
 import dev.avery.acheckin.storage.DatabaseManager;
+import dev.avery.acheckin.storage.PlayerCheckInData;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
@@ -87,14 +89,27 @@ public class PackShopMenu implements Listener {
 
         UUID uuid = player.getUniqueId();
         String todayUtc = LocalDate.now(ZoneOffset.UTC).toString();
+        CompletableFuture<PlayerCheckInData> playerDataFuture = databaseManager.loadPlayer(uuid, player.getName());
         Map<String, CompletableFuture<int[]>> statFutures = new LinkedHashMap<>(pagePacks.size());
         for (RandomPack pack : pagePacks) {
             statFutures.put(pack.id(), databaseManager.getPackPurchaseStats(uuid, pack.id(), todayUtc));
         }
 
-        CompletableFuture.allOf(statFutures.values().toArray(new CompletableFuture[0]))
+        List<CompletableFuture<?>> allFutures = new ArrayList<>(statFutures.values());
+        allFutures.add(playerDataFuture);
+        CompletableFuture.allOf(allFutures.toArray(new CompletableFuture[0]))
                 .whenComplete((ignored, ex) -> {
                     if (!plugin.isEnabled()) return;
+
+                    PlayerCheckInData checkInData = PlayerCheckInData.empty(uuid, player.getName());
+                    try {
+                        PlayerCheckInData loaded = playerDataFuture.join();
+                        if (loaded != null) {
+                            checkInData = loaded;
+                        }
+                    } catch (Exception pEx) {
+                        plugin.getLogger().warning("Failed to load player check-in data for shop (" + uuid + "): " + pEx.getMessage());
+                    }
 
                     Map<String, int[]> statsMap = new HashMap<>(statFutures.size());
                     int failCount = 0;
@@ -118,14 +133,16 @@ public class PackShopMenu implements Listener {
                         return;
                     }
 
+                    PlayerCheckInData finalData = checkInData;
                     runOnPlayer(player, () -> {
                         if (!player.isOnline() || !plugin.isEnabled()) return;
-                        openWithStats(player, page, totalPages, pagePacks, statsMap);
+                        openWithStats(player, page, totalPages, pagePacks, statsMap, finalData);
                     });
                 });
     }
 
-    private void openWithStats(Player player, int page, int totalPages, List<RandomPack> pagePacks, Map<String, int[]> statsMap) {
+    private void openWithStats(Player player, int page, int totalPages, List<RandomPack> pagePacks,
+                               Map<String, int[]> statsMap, PlayerCheckInData checkInData) {
         PackShopHolder holder = new PackShopHolder(page, totalPages);
         Component title = messageManager.get("shop.title", Map.of());
         Inventory inv = Bukkit.createInventory(holder, 54, title);
@@ -137,10 +154,12 @@ public class PackShopMenu implements Listener {
         for (int i = 0; i < pagePacks.size() && i < PAGE_SIZE; i++) {
             RandomPack pack = pagePacks.get(i);
             int[] stats = statsMap.getOrDefault(pack.id(), new int[]{0, 0});
+            int effectiveDailyLimit = pack.resolveEffectiveDailyLimit(checkInData);
             holder.setSlotPackId(i, pack.id());
             holder.setPackStats(pack.id(), stats);
+            holder.setEffectiveDailyLimit(pack.id(), effectiveDailyLimit);
             boolean confirmPending = pending != null && pending.packId().equals(pack.id()) && now <= pending.expiresAtMillis();
-            inv.setItem(i, buildShopIcon(pack, stats, confirmPending));
+            inv.setItem(i, buildShopIcon(pack, stats, effectiveDailyLimit, confirmPending));
         }
 
         GuiUtils.fillRow(inv, 45, Material.GRAY_STAINED_GLASS_PANE);
@@ -180,7 +199,7 @@ public class PackShopMenu implements Listener {
         return item;
     }
 
-    private ItemStack buildShopIcon(RandomPack pack, int[] stats, boolean confirmPending) {
+    private ItemStack buildShopIcon(RandomPack pack, int[] stats, int effectiveDailyLimit, boolean confirmPending) {
         ItemStack icon = createAppearanceIcon(pack);
         icon.setAmount(1);
         ItemMeta meta = icon.getItemMeta();
@@ -193,15 +212,36 @@ public class PackShopMenu implements Listener {
             List<Component> lore = new ArrayList<>();
             lore.add(messageManager.get("shop.lore-mode", Map.of("%mode%", pack.mode().getLabel(isZh)))
                     .decoration(TextDecoration.ITALIC, false));
-            lore.add(messageManager.get("shop.lore-price", Map.of("%price%", economyService.formatPrice(pack.price(), pack.currency(), isZh)))
-                    .decoration(TextDecoration.ITALIC, false));
-            lore.add(messageManager.get("shop.lore-currency", Map.of("%currency%", pack.currency().getLabel(isZh)))
-                    .decoration(TextDecoration.ITALIC, false));
 
-            if (pack.dailyLimit() > 0) {
+            if (pack.price() > 0.0) {
+                lore.add(messageManager.get("shop.lore-price", Map.of("%price%", economyService.formatPrice(pack.price(), pack.currency(), isZh)))
+                        .decoration(TextDecoration.ITALIC, false));
+                lore.add(messageManager.get("shop.lore-currency", Map.of("%currency%", pack.currency().getLabel(isZh)))
+                        .decoration(TextDecoration.ITALIC, false));
+            } else if (!pack.costItems().isEmpty()) {
+                lore.add(messageManager.get("shop.lore-price-item-only", Map.of())
+                        .decoration(TextDecoration.ITALIC, false));
+            }
+
+            if (!pack.costItems().isEmpty()) {
+                lore.add(messageManager.get("shop.lore-required-header", Map.of()).decoration(TextDecoration.ITALIC, false));
+                for (PackCostItem cost : pack.costItems()) {
+                    String matchModeLabel = messageManager.getPlain(
+                            cost.matchNbt() ? "shop.match-nbt" : "shop.match-material",
+                            Map.of()
+                    );
+                    lore.add(messageManager.get(
+                            "shop.lore-required-item",
+                            Map.of("%amount%", String.valueOf(cost.amount()), "%match%", matchModeLabel),
+                            Map.of("%item%", cost.resolveDisplayComponent(GuiUtils.MM))
+                    ).decoration(TextDecoration.ITALIC, false));
+                }
+            }
+
+            if (effectiveDailyLimit >= 0) {
                 lore.add(messageManager.get("shop.lore-daily-limit", Map.of(
                         "%used%", String.valueOf(dailyUsed),
-                        "%limit%", String.valueOf(pack.dailyLimit())
+                        "%limit%", String.valueOf(effectiveDailyLimit)
                 )).decoration(TextDecoration.ITALIC, false));
             }
             if (pack.totalLimit() > 0) {
@@ -210,7 +250,7 @@ public class PackShopMenu implements Listener {
                         "%limit%", String.valueOf(pack.totalLimit())
                 )).decoration(TextDecoration.ITALIC, false));
             }
-            if (pack.dailyLimit() <= 0 && pack.totalLimit() <= 0) {
+            if (effectiveDailyLimit < 0 && pack.totalLimit() <= 0) {
                 lore.add(messageManager.get("shop.lore-unlimited", Map.of()).decoration(TextDecoration.ITALIC, false));
             }
 
@@ -294,7 +334,7 @@ public class PackShopMenu implements Listener {
         String packId = holder.getPackIdAt(slot);
         if (packId == null) return;
         RandomPack pack = packManager.getPack(packId);
-        if (pack == null || pack.price() <= 0) return;
+        if (pack == null || !pack.hasShopListing()) return;
 
         if (click == ClickType.RIGHT) {
             openPreviewFromShop(player, pack.id(), page);
@@ -305,22 +345,23 @@ public class PackShopMenu implements Listener {
         long now = System.currentTimeMillis();
         PendingConfirmation pending = pendingConfirmations.get(uuid);
         boolean confirmedMatch = pending != null && pending.packId().equals(pack.id()) && now <= pending.expiresAtMillis();
+        int effectiveDailyLimit = holder.getEffectiveDailyLimit(pack.id());
 
         if (click == ClickType.SHIFT_LEFT && confirmedMatch) {
             pendingConfirmations.remove(uuid);
-            event.getInventory().setItem(slot, buildShopIcon(pack, holder.getPackStats(pack.id()), false));
+            event.getInventory().setItem(slot, buildShopIcon(pack, holder.getPackStats(pack.id()), effectiveDailyLimit, false));
             attemptPurchase(player, pack);
             return;
         }
 
         pendingConfirmations.put(uuid, new PendingConfirmation(pack.id(), now + CONFIRM_TIMEOUT_MILLIS));
-        event.getInventory().setItem(slot, buildShopIcon(pack, holder.getPackStats(pack.id()), true));
+        event.getInventory().setItem(slot, buildShopIcon(pack, holder.getPackStats(pack.id()), effectiveDailyLimit, true));
         player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.0f);
         boolean isZh = messageManager.isZh();
         messageManager.send(
                 player,
                 "shop.confirm-hint",
-                Map.of("%price%", economyService.formatPrice(pack.price(), pack.currency(), isZh)),
+                Map.of("%price%", formatCostLabel(pack, isZh)),
                 Map.of("%pack%", GuiUtils.MM.deserialize(pack.displayName()))
         );
     }
@@ -373,8 +414,14 @@ public class PackShopMenu implements Listener {
 
     private void attemptPurchase(Player player, RandomPack pack) {
         boolean isZh = messageManager.isZh();
-        if (!economyService.isAvailable(pack.currency())) {
+        if (pack.price() > 0.0 && !economyService.isAvailable(pack.currency())) {
             messageManager.send(player, "shop.economy-unavailable", Map.of("%currency%", pack.currency().getLabel(isZh)));
+            return;
+        }
+
+        if (!PackCostMatcher.hasAllRequiredItems(player.getInventory(), pack.costItems(), GuiUtils.MM)) {
+            messageManager.send(player, "shop.missing-items", Map.of(),
+                    Map.of("%pack%", GuiUtils.MM.deserialize(pack.displayName())));
             return;
         }
 
@@ -384,9 +431,20 @@ public class PackShopMenu implements Listener {
         }
 
         String today = LocalDate.now(ZoneOffset.UTC).toString();
-        databaseManager.tryRecordPackPurchase(uuid, pack.id(), today, pack.dailyLimit(), pack.totalLimit())
-                .whenComplete((status, dbEx) -> {
-                    if (dbEx != null || status == null) {
+        databaseManager.loadPlayer(uuid, player.getName())
+                .thenCompose(data -> {
+                    int effectiveDailyLimit = pack.resolveEffectiveDailyLimit(data);
+                    boolean enforceDaily = effectiveDailyLimit >= 0;
+                    if (enforceDaily && effectiveDailyLimit == 0) {
+                        return CompletableFuture.completedFuture(new PurchaseReservation(
+                                DatabaseManager.PurchaseAttemptStatus.DAILY_LIMIT, 0));
+                    }
+                    return databaseManager.tryRecordPackPurchase(
+                            uuid, pack.id(), today, effectiveDailyLimit, enforceDaily, pack.totalLimit())
+                            .thenApply(status -> new PurchaseReservation(status, effectiveDailyLimit));
+                })
+                .whenComplete((reservation, dbEx) -> {
+                    if (dbEx != null || reservation == null || reservation.status() == null) {
                         purchasingPlayers.remove(uuid);
                         plugin.getLogger().severe("Aborted pack purchase due to DB error for " + uuid + ": " + (dbEx != null ? dbEx.getMessage() : "null"));
                         if (plugin.isEnabled()) {
@@ -398,6 +456,9 @@ public class PackShopMenu implements Listener {
                         }
                         return;
                     }
+
+                    DatabaseManager.PurchaseAttemptStatus status = reservation.status();
+                    int effectiveDailyLimit = reservation.effectiveDailyLimit();
 
                     AtomicBoolean handled = new AtomicBoolean(false);
                     Runnable retiredAction = () -> {
@@ -426,7 +487,7 @@ public class PackShopMenu implements Listener {
                                 return;
                             }
                             if (status == DatabaseManager.PurchaseAttemptStatus.DAILY_LIMIT) {
-                                messageManager.send(player, "shop.limit-daily", Map.of("%limit%", String.valueOf(pack.dailyLimit())));
+                                messageManager.send(player, "shop.limit-daily", Map.of("%limit%", String.valueOf(Math.max(0, effectiveDailyLimit))));
                                 return;
                             }
                             if (status == DatabaseManager.PurchaseAttemptStatus.TOTAL_LIMIT) {
@@ -434,7 +495,18 @@ public class PackShopMenu implements Listener {
                                 return;
                             }
 
-                            if (!economyService.withdraw(player, pack.currency(), pack.price())) {
+                            RandomPack latestPack = packManager.getPack(pack.id());
+                            boolean validPack = isValidPurchasablePack(latestPack)
+                                    && latestPack.currency() == pack.currency()
+                                    && Double.compare(latestPack.price(), pack.price()) == 0
+                                    && latestPack.costItems().equals(pack.costItems());
+                            if (!validPack) {
+                                rollbackPurchaseAsync(uuid, pack.id(), today);
+                                messageManager.send(player, "shop.db-error");
+                                return;
+                            }
+
+                            if (pack.price() > 0.0 && !economyService.withdraw(player, pack.currency(), pack.price())) {
                                 rollbackPurchaseAsync(uuid, pack.id(), today);
                                 messageManager.send(player, "shop.insufficient-funds", Map.of(
                                         "%price%", economyService.formatPrice(pack.price(), pack.currency(), isZh)
@@ -442,29 +514,39 @@ public class PackShopMenu implements Listener {
                                 return;
                             }
 
-                            RandomPack latestPack = packManager.getPack(pack.id());
-                            boolean validPack = isValidPurchasablePack(latestPack)
-                                    && latestPack.currency() == pack.currency()
-                                    && Double.compare(latestPack.price(), pack.price()) == 0;
-                            ItemStack giftBox = (validPack && configManager.isGiftBoxEnabled())
-                                    ? packManager.createGiftBox(latestPack.id())
-                                    : null;
-                            boolean deliveryReady = validPack && (!configManager.isGiftBoxEnabled()
-                                    || (giftBox != null && !giftBox.getType().isAir()));
-
-                            if (!deliveryReady) {
-                                boolean refunded = economyService.refund(player, pack.currency(), pack.price());
-                                if (!refunded) {
-                                    plugin.getLogger().severe("Failed to refund " + pack.price() + " " + pack.currency()
-                                            + " to " + player.getName() + " for invalid pack " + pack.id());
+                            List<ItemStack> consumedItems = PackCostMatcher.consumeRequiredItems(
+                                    player.getInventory(), pack.costItems(), GuiUtils.MM);
+                            if (consumedItems == null) {
+                                if (pack.price() > 0.0) {
+                                    economyService.refund(player, pack.currency(), pack.price());
                                 }
                                 rollbackPurchaseAsync(uuid, pack.id(), today);
-                                String displayName = latestPack != null ? latestPack.displayName() : pack.displayName();
+                                messageManager.send(player, "shop.missing-items", Map.of(),
+                                        Map.of("%pack%", GuiUtils.MM.deserialize(pack.displayName())));
+                                return;
+                            }
+
+                            ItemStack giftBox = configManager.isGiftBoxEnabled()
+                                    ? packManager.createGiftBox(latestPack.id())
+                                    : null;
+                            boolean deliveryReady = !configManager.isGiftBoxEnabled()
+                                    || (giftBox != null && !giftBox.getType().isAir());
+
+                            if (!deliveryReady) {
+                                if (pack.price() > 0.0) {
+                                    boolean refunded = economyService.refund(player, pack.currency(), pack.price());
+                                    if (!refunded) {
+                                        plugin.getLogger().severe("Failed to refund " + pack.price() + " " + pack.currency()
+                                                + " to " + player.getName() + " for invalid pack " + pack.id());
+                                    }
+                                }
+                                PackCostMatcher.refundItems(player, consumedItems);
+                                rollbackPurchaseAsync(uuid, pack.id(), today);
                                 messageManager.send(
                                         player,
                                         "shop.refunded",
-                                        Map.of("%price%", economyService.formatPrice(pack.price(), pack.currency(), isZh)),
-                                        Map.of("%pack%", GuiUtils.MM.deserialize(displayName))
+                                        Map.of("%price%", formatCostLabel(pack, isZh)),
+                                        Map.of("%pack%", GuiUtils.MM.deserialize(latestPack.displayName()))
                                 );
                                 return;
                             }
@@ -479,7 +561,7 @@ public class PackShopMenu implements Listener {
                             messageManager.send(
                                     player,
                                     "shop.purchased",
-                                    Map.of("%price%", economyService.formatPrice(pack.price(), pack.currency(), isZh)),
+                                    Map.of("%price%", formatCostLabel(pack, isZh)),
                                     Map.of("%pack%", GuiUtils.MM.deserialize(latestPack.displayName()))
                             );
 
@@ -497,8 +579,17 @@ public class PackShopMenu implements Listener {
                 });
     }
 
+    private record PurchaseReservation(DatabaseManager.PurchaseAttemptStatus status, int effectiveDailyLimit) {}
+
+    private String formatCostLabel(RandomPack pack, boolean isZh) {
+        if (pack.price() > 0.0) {
+            return economyService.formatPrice(pack.price(), pack.currency(), isZh);
+        }
+        return messageManager.getPlain("shop.item-exchange-label", Map.of());
+    }
+
     private boolean isValidPurchasablePack(RandomPack pack) {
-        if (pack == null || pack.price() <= 0 || pack.entries().isEmpty()) {
+        if (pack == null || !pack.hasShopListing() || pack.entries().isEmpty()) {
             return false;
         }
         return pack.mode() == PackMode.ALL
@@ -521,7 +612,7 @@ public class PackShopMenu implements Listener {
     private List<RandomPack> getShopPacks() {
         List<RandomPack> list = new ArrayList<>();
         for (RandomPack pack : packManager.getAllPacks()) {
-            if (pack.price() > 0) {
+            if (pack.hasShopListing()) {
                 list.add(pack);
             }
         }

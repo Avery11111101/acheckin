@@ -152,4 +152,35 @@ class PackRollAndEntryTest {
         assertTrue(commonRatio > 0.72 && commonRatio < 0.88,
                 "Expected ~80% common roll ratio, got " + commonRatio);
     }
+
+    @Test
+    void saveAndReloadPreservesDailyFormulaAndRequiredItems() {
+        List<PackCostItem> costs = List.of(
+                new PackCostItem("ticket", Material.PAPER, 2, "<gold>中級禮包購買券</gold>", List.of(), "", true),
+                new PackCostItem("iron", Material.IRON_INGOT, 5, "IRON_INGOT", List.of(), "", false)
+        );
+        RandomPack pack = new RandomPack(
+                "mid_pack", "<light_purple>中級禮包</light_purple>", PackMode.RANDOM, 24L,
+                "CHEST", "", 0, "", "",
+                0.0, CurrencyType.VAULT, 0, "({streak} - 1) + 5", 10,
+                costs,
+                List.of(new PackEntry("e1", 10.0, Material.DIAMOND, 1, "DIAMOND", List.of(), List.of(), "")),
+                10.0
+        );
+
+        packManager.savePack(pack);
+        packManager.reload();
+
+        RandomPack reloaded = packManager.getPack("mid_pack");
+        assertNotNull(reloaded);
+        assertTrue(reloaded.hasShopListing());
+        assertEquals("({streak} - 1) + 5", reloaded.dailyLimitFormula());
+        assertEquals(2, reloaded.costItems().size());
+        assertEquals(Material.PAPER, reloaded.costItems().get(0).material());
+        assertTrue(reloaded.costItems().get(0).matchNbt());
+        assertEquals(2, reloaded.costItems().get(0).amount());
+        assertEquals(Material.IRON_INGOT, reloaded.costItems().get(1).material());
+        assertFalse(reloaded.costItems().get(1).matchNbt());
+        assertEquals(5, reloaded.costItems().get(1).amount());
+    }
 }

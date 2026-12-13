@@ -41,6 +41,7 @@ public class AdminGuiListener implements Listener {
             case PACK_EDIT -> coordinator.packMenu().handleEditClick(player, holder, event);
             case PACK_APPEARANCE -> coordinator.packEntryMenu().handleAppearanceClick(player, holder, event);
             case PACK_CONTENTS -> coordinator.packMenu().handleContentsClick(player, holder, event);
+            case PACK_COST_ITEMS -> coordinator.packMenu().costMenu().handleClick(player, holder, event);
             case PACK_ENTRY_EDIT -> coordinator.packEntryMenu().handleEntryEditClick(player, holder, event);
             case PACK_ENTRY_LORE -> coordinator.packEntryMenu().handleLoreListClick(player, holder, event);
             case REWARD_LIST -> coordinator.rewardMenu().handleListClick(player, holder, event);

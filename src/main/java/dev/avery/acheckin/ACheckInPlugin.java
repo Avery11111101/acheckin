@@ -16,6 +16,7 @@ import dev.avery.acheckin.listener.PlayerListener;
 import dev.avery.acheckin.pack.DrawSeedGenerator;
 import dev.avery.acheckin.pack.PackDrawAnimationMenu;
 import dev.avery.acheckin.pack.PackManager;
+import dev.avery.acheckin.placeholder.ACheckInPlaceholderExpansion;
 import dev.avery.acheckin.storage.DatabaseManager;
 import dev.avery.acheckin.updater.GitHubUpdater;
 import dev.avery.acheckin.webhook.DiscordWebhookService;
@@ -91,7 +92,16 @@ public class ACheckInPlugin extends JavaPlugin {
                 commands.registrar().register(command.build().build(), "Daily check-in main command", List.of("checkin"))
         );
 
+        if (pm.isPluginEnabled("PlaceholderAPI")) {
+            registerPlaceholderExpansion(checkInManager, packManager);
+        }
+
         getLogger().info("ACheckIn enabled (Paper 26.3 - 26.4 / Java 25).");
+    }
+
+    private void registerPlaceholderExpansion(CheckInManager checkInManager, PackManager packManager) {
+        new ACheckInPlaceholderExpansion(this, checkInManager, packManager).register();
+        getLogger().info("PlaceholderAPI detected; registered %acheckin_*% placeholders.");
     }
 
     @Override
