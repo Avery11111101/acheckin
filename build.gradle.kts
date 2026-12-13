@@ -17,6 +17,7 @@ repositories {
 }
 
 dependencies {
+    // 以 Paper 26.3 API 為編譯基準，確保同時相容 Paper 26.3 與 26.4
     compileOnly("io.papermc.paper:paper-api:26.3.build.273-stable")
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

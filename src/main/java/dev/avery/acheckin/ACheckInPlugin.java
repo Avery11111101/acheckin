@@ -91,7 +91,7 @@ public class ACheckInPlugin extends JavaPlugin {
                 commands.registrar().register(command.build().build(), "Daily check-in main command", List.of("checkin"))
         );
 
-        getLogger().info("ACheckIn enabled (Paper 26.3 / Java 25).");
+        getLogger().info("ACheckIn enabled (Paper 26.3 - 26.4 / Java 25).");
     }
 
     @Override

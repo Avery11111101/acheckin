@@ -45,7 +45,7 @@ gift-box:
     skull-texture: ""
     # 自訂模型編號（CustomModelData），0 代表不使用
     custom-model-data: 0
-    # Paper 26.3 item_model 鍵值（例如 "minecraft:bundle" 或自訂 "namespace:key"），留空代表不設定
+    # Paper 26.3+ item_model 鍵值（例如 "minecraft:bundle" 或自訂 "namespace:key"），留空代表不設定
     item-model: ""
 
 discord-webhook:
