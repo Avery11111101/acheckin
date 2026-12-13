@@ -1,6 +1,7 @@
 name: acheckin
 version: '${version}'
 main: dev.avery.acheckin.ACheckInPlugin
+# 維持 26.3 作為最低 api-version，確保同時相容 Paper 26.3 與 26.4
 api-version: '26.3'
 description: Daily check-in plugin with weighted random packs, gift boxes, i18n, Discord webhook, and GitHub updater.
 authors:

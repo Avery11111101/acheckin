@@ -1,10 +1,10 @@
 # ACheckIn
 
-[![Minecraft](https://img.shields.io/badge/Paper-26.3-brightgreen.svg)](https://papermc.io/)
+[![Minecraft](https://img.shields.io/badge/Paper-26.3%20--%2026.4-brightgreen.svg)](https://papermc.io/)
 [![Java](https://img.shields.io/badge/Java-25-orange.svg)](https://adoptium.net/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-專為 **Minecraft Paper 26.3 / Java 25** 設計的現代化每日簽到插件。整合 SQLite 資料儲存、繁體中文／英文雙語系、無損 NBT 加權隨機／固定全領禮包、可預覽且限時的實體禮物盒、玩家簽到日曆 GUI、節日特別簽到、禮包商店（支援 Vault / PlayerPoints）、遊戲內雙語管理員箱子編輯介面（GUI）、Discord Webhook 通知，以及 GitHub Release 自動更新機制。
+專為 **Minecraft Paper 26.3 / 26.4（Java 25）** 設計的現代化每日簽到插件。整合 SQLite 資料儲存、繁體中文／英文雙語系、無損 NBT 加權隨機／固定全領禮包、可預覽且限時的實體禮物盒、玩家簽到日曆 GUI、節日特別簽到、禮包商店（支援 Vault / PlayerPoints）、遊戲內雙語管理員箱子編輯介面（GUI）、Discord Webhook 通知，以及 GitHub Release 自動更新機制。
 
 ---
 
@@ -42,7 +42,7 @@
 
 ## 📋 環境需求
 
-- **伺服器核心**：Paper `26.3`（或相容之衍生核心）
+- **伺服器核心**：Paper `26.3` / `26.4`（或相容之衍生核心）
 - **Java 版本**：Java `25` 以上
 - **選用依賴**（使用禮包商店時）：[Vault](https://www.spigotmc.org/resources/vault.34315/)、[PlayerPoints](https://www.spigotmc.org/resources/playerpoints.80745/)
 

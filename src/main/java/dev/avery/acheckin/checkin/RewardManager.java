@@ -22,7 +22,10 @@ import java.util.regex.Pattern;
  * 簽到獎勵發放引擎（含每日基礎、連續里程碑、累積里程碑與節日特殊簽到）。
  */
 public class RewardManager {
-    private static final Pattern VALID_PLAYER_NAME = Pattern.compile("^[a-zA-Z0-9_.*-]{1,32}$");
+    /**
+     * 僅允許合法玩家名稱（含 Geyser/Floodgate 前綴 `.` 或 `*`，但必須接續英數底線，禁止獨立 `*` 或 `-` 開頭以防萬用字元與旗標注入）。
+     */
+    private static final Pattern VALID_PLAYER_NAME = Pattern.compile("^(?=.{1,32}$)[.*]?[a-zA-Z0-9_][a-zA-Z0-9_.-]*$");
     private final JavaPlugin plugin;
     private final ConfigManager configManager;
     private final MessageManager messageManager;
@@ -119,6 +122,10 @@ public class RewardManager {
         });
     }
 
+    public static boolean isValidPlayerName(String playerName) {
+        return playerName != null && VALID_PLAYER_NAME.matcher(playerName).matches();
+    }
+
     private void executeRewardSection(Player player, ConfigurationSection sec, int streak, int totalDays) {
         deliverRewardBundle(
                 player,
@@ -135,7 +142,7 @@ public class RewardManager {
                                      List<String> packs, List<String> giftBoxes, int streak, int totalDays) {
         if (!commands.isEmpty()) {
             String playerName = player.getName();
-            if (!VALID_PLAYER_NAME.matcher(playerName).matches()) {
+            if (!isValidPlayerName(playerName)) {
                 plugin.getLogger().warning("Blocked reward console commands for invalid player name: " + playerName);
             } else {
                 for (String cmd : commands) {
