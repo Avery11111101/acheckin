@@ -29,7 +29,9 @@
 - **禮包商店系統**：
   - 軟依賴整合 **Vault**（金幣）與 **PlayerPoints**（點數），支援貨幣價格與**多物品提交兌換**（兩者可並存或 `price: 0` 純物品兌換）。
   - 管理員可於遊戲內 GUI 直接放入背包物品設定購買需求，並為每個項目獨立切換「僅比對材質 ID」或「精確比對完整 NBT/Data」。
-  - 支援自訂**每日限購數學公式**（例如 `({streak} - 1) + 5`，可用 `{streak}`、`{total_days}` 變數）與帳號總限購次數；商店圖示即時顯示個人已購進度，購買採「左鍵提示確認 → `Shift + 左鍵` 確認購買」兩段式防誤觸機制，並支援右鍵預覽後一鍵返回商店頁面。
+  - 支援自訂**每日限購數學公式**（例如 `({streak} - 1) + 5`，可用 `{streak}`、`{total_days}` 變數）與帳號總限購次數；商店圖示即時顯示個人已購進度，支援「購買前確認視窗」（可由管理員全域設定，玩家亦可透過商店角落按鈕、確認視窗「不再顯示」或 `/acheckin confirm [on|off|toggle|reset]` 獨立切換；關閉時保留 5 秒 `Shift + 左鍵` 二次確認），並支援右鍵預覽後一鍵返回商店頁面。
+- **與 `ashop` 跨插件整合**：
+  - 支援與全物品商店插件 `ashop` 無縫連動，從 `ashop` 主面板直接開啟禮包商店並一鍵返回系統商店。
 - **PlaceholderAPI 佔位符整合**：
   - 軟依賴整合 **PlaceholderAPI**，提供 `%acheckin_streak%`、`%acheckin_total_days%`、`%acheckin_checked_in_today%`、`%acheckin_can_checkin%`、`%acheckin_remaining_time%` 與 `%acheckin_pack_daily_limit_<packId>%` 供其他插件使用。
 - **遊戲內雙語管理員 GUI 編輯器**：
@@ -87,6 +89,7 @@
 | `/acheckin status` | - | 查看目前連續簽到天數、累積天數與冷卻狀態 | `acheckin.use` |
 | `/acheckin calendar` | `/acheckin menu` | 開啟當月（UTC）簽到日曆與進度總覽 GUI | `acheckin.use` |
 | `/acheckin shop` | - | 開啟禮包商店 GUI 購買禮包 | `acheckin.shop`（預設所有玩家） |
+| `/acheckin confirm [on\|off\|toggle\|reset]` | - | 查看或設定購買禮包前是否彈出確認視窗 | `acheckin.use` / `acheckin.shop` |
 | `/acheckin preview <禮包ID>` | - | 預覽指定禮包的內容物與抽取機率 | `acheckin.preview`（預設所有玩家） |
 | `/acheckin animation [pseudo\|true\|default]` | - | 查看或切換個人抽獎動畫模式（僅結果隨機俄羅斯轉盤／跳動真隨機／跟隨全域預設） | `acheckin.use` |
 
@@ -139,6 +142,8 @@
 | `updater.notify-admin-on-join` | `true` | 擁有 `acheckin.admin` 權限的管理員登入時是否提醒有新版本 |
 | `updater.replace-mode` | `"DIRECT"` | 更新替換模式：`DIRECT`（直接覆寫執行中 JAR，被鎖定時退回 `plugins/update/`）或 `UPDATE_FOLDER` |
 | `pack-draw.default-animation-mode` | `"PSEUDO_RANDOM"` | 全域預設抽獎動畫模式：`PSEUDO_RANDOM`（僅結果隨機／俄羅斯轉盤）或 `TRUE_RANDOM`（跳動真隨機） |
+| `integration.ashop.notify-missing` | `true` | 未安裝 `ashop` 時，是否於開機 Console 與管理員進服時發送整合引導提示 |
+| `pack-shop.confirm-before-buy` | `true` | 全域預設：購買禮包前是否彈出確認視窗 |
 
 ### 其他設定檔
 

@@ -79,3 +79,12 @@ pack-draw:
   #   PSEUDO_RANDOM - 僅結果隨機（俄羅斯轉盤，位置有序不雜亂）
   #   TRUE_RANDOM   - 跳動真隨機（位置與物品完全隨機跳動）
   default-animation-mode: "PSEUDO_RANDOM"
+
+integration:
+  ashop:
+    # 未安裝 ashop 時，是否於開機與管理員進服時發送引導提示
+    notify-missing: true
+
+pack-shop:
+  # 全域預設：購買禮包前是否彈出確認視窗（預設 true）
+  confirm-before-buy: true

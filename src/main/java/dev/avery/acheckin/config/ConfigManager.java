@@ -162,4 +162,12 @@ public class ConfigManager {
     public boolean isGiftBoxPreventDespawn() {
         return getConfig().getBoolean("gift-box.prevent-despawn", false);
     }
+
+    public boolean isAshopMissingNotifyEnabled() {
+        return getConfig().getBoolean("integration.ashop.notify-missing", true);
+    }
+
+    public boolean isPackConfirmBeforeBuy() {
+        return getConfig().getBoolean("pack-shop.confirm-before-buy", true);
+    }
 }

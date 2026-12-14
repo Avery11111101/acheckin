@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public class PackShopMenu implements Listener {
     private static final int PAGE_SIZE = 45;
+    private static final int SLOT_CONFIRM_TOGGLE = 51;
     private static final long CONFIRM_TIMEOUT_MILLIS = 5_000L;
 
     private record PendingConfirmation(String packId, long expiresAtMillis) {}
@@ -61,6 +62,7 @@ public class PackShopMenu implements Listener {
     private final PackManager packManager;
     private final EconomyService economyService;
     private final DatabaseManager databaseManager;
+    private final PackConfirmMenu confirmMenu;
     private final Set<UUID> purchasingPlayers = ConcurrentHashMap.newKeySet();
     private final Map<UUID, PendingConfirmation> pendingConfirmations = new ConcurrentHashMap<>();
 
@@ -72,9 +74,18 @@ public class PackShopMenu implements Listener {
         this.packManager = packManager;
         this.economyService = economyService;
         this.databaseManager = databaseManager;
+        this.confirmMenu = new PackConfirmMenu(plugin, messageManager, packManager, economyService, databaseManager, this);
+    }
+
+    public PackConfirmMenu getConfirmMenu() {
+        return confirmMenu;
     }
 
     public void open(Player player, int requestedPage) {
+        open(player, requestedPage, null);
+    }
+
+    public void open(Player player, int requestedPage, Runnable onReturn) {
         List<RandomPack> shopPacks = getShopPacks();
         if (shopPacks.isEmpty()) {
             messageManager.send(player, "shop.empty");
@@ -90,6 +101,7 @@ public class PackShopMenu implements Listener {
         UUID uuid = player.getUniqueId();
         String todayUtc = LocalDate.now(ZoneOffset.UTC).toString();
         CompletableFuture<PlayerCheckInData> playerDataFuture = databaseManager.loadPlayer(uuid, player.getName());
+        CompletableFuture<String> confirmPrefFuture = databaseManager.getConfirmPreference(uuid);
         Map<String, CompletableFuture<int[]>> statFutures = new LinkedHashMap<>(pagePacks.size());
         for (RandomPack pack : pagePacks) {
             statFutures.put(pack.id(), databaseManager.getPackPurchaseStats(uuid, pack.id(), todayUtc));
@@ -97,6 +109,7 @@ public class PackShopMenu implements Listener {
 
         List<CompletableFuture<?>> allFutures = new ArrayList<>(statFutures.values());
         allFutures.add(playerDataFuture);
+        allFutures.add(confirmPrefFuture);
         CompletableFuture.allOf(allFutures.toArray(new CompletableFuture[0]))
                 .whenComplete((ignored, ex) -> {
                     if (!plugin.isEnabled()) return;
@@ -109,6 +122,13 @@ public class PackShopMenu implements Listener {
                         }
                     } catch (Exception pEx) {
                         plugin.getLogger().warning("Failed to load player check-in data for shop (" + uuid + "): " + pEx.getMessage());
+                    }
+
+                    ConfirmPreference confirmPref = ConfirmPreference.FOLLOW_GLOBAL;
+                    try {
+                        confirmPref = ConfirmPreference.fromNullable(confirmPrefFuture.join());
+                    } catch (Exception cEx) {
+                        plugin.getLogger().warning("Failed to load confirm preference for shop (" + uuid + "): " + cEx.getMessage());
                     }
 
                     Map<String, int[]> statsMap = new HashMap<>(statFutures.size());
@@ -134,16 +154,18 @@ public class PackShopMenu implements Listener {
                     }
 
                     PlayerCheckInData finalData = checkInData;
+                    ConfirmPreference finalConfirmPref = confirmPref;
                     runOnPlayer(player, () -> {
                         if (!player.isOnline() || !plugin.isEnabled()) return;
-                        openWithStats(player, page, totalPages, pagePacks, statsMap, finalData);
+                        openWithStats(player, page, totalPages, pagePacks, statsMap, finalData, onReturn, finalConfirmPref);
                     });
                 });
     }
 
     private void openWithStats(Player player, int page, int totalPages, List<RandomPack> pagePacks,
-                               Map<String, int[]> statsMap, PlayerCheckInData checkInData) {
-        PackShopHolder holder = new PackShopHolder(page, totalPages);
+                               Map<String, int[]> statsMap, PlayerCheckInData checkInData,
+                               Runnable onReturn, ConfirmPreference confirmPref) {
+        PackShopHolder holder = new PackShopHolder(page, totalPages, onReturn, confirmPref);
         Component title = messageManager.get("shop.title", Map.of());
         Inventory inv = Bukkit.createInventory(holder, 54, title);
         holder.setInventory(inv);
@@ -178,12 +200,39 @@ public class PackShopMenu implements Listener {
                         : "<aqua>Shop Page: <white>" + (page + 1) + " / " + totalPages + "</white></aqua>",
                 List.of()
         ));
-        inv.setItem(49, localizedButton(Material.BARRIER, messageManager.get("shop.close"), List.of()));
+        if (onReturn != null) {
+            inv.setItem(49, localizedButton(Material.OAK_DOOR, messageManager.get("shop.return-ashop"), List.of()));
+        } else {
+            inv.setItem(49, localizedButton(Material.BARRIER, messageManager.get("shop.close"), List.of()));
+        }
+        inv.setItem(SLOT_CONFIRM_TOGGLE, buildConfirmToggleButton(confirmPref));
         if (page + 1 < totalPages) {
             inv.setItem(53, localizedButton(Material.ARROW, messageManager.get("shop.next-page"), List.of(pageLore)));
         }
 
         player.openInventory(inv);
+    }
+
+    private ItemStack buildConfirmToggleButton(ConfirmPreference pref) {
+        boolean globalDefault = configManager.isPackConfirmBeforeBuy();
+        boolean effective = pref.isEffectiveEnabled(globalDefault);
+        String prefKey = switch (pref) {
+            case FOLLOW_GLOBAL -> "shop.confirm-pref-follow";
+            case ENABLED -> "shop.confirm-pref-on";
+            case DISABLED -> "shop.confirm-pref-off";
+        };
+        String effectiveKey = effective ? "admin-gui.enabled" : "admin-gui.disabled";
+        String prefLabel = messageManager.getPlain(prefKey, Map.of());
+        String effectiveLabel = messageManager.getPlain(effectiveKey, Map.of());
+        return GuiUtils.langButton(
+                messageManager,
+                effective ? Material.LIME_DYE : Material.GRAY_DYE,
+                "shop.confirm-toggle-name", Map.of(),
+                "shop.confirm-toggle-lore", Map.of(
+                        "%preference%", prefLabel,
+                        "%effective%", effectiveLabel
+                )
+        );
     }
 
     private ItemStack localizedButton(Material mat, Component name, List<Component> lore) {
@@ -315,17 +364,33 @@ public class PackShopMenu implements Listener {
         int slot = event.getRawSlot();
         int page = holder.getPage();
         if (slot == 45 && page > 0) {
-            open(player, page - 1);
+            open(player, page - 1, holder.getOnReturn());
             return;
         }
         if (slot == 49) {
-            player.closeInventory();
+            if (holder.getOnReturn() != null) {
+                holder.getOnReturn().run();
+            } else {
+                player.closeInventory();
+            }
+            return;
+        }
+        if (slot == SLOT_CONFIRM_TOGGLE) {
+            ConfirmPreference next = holder.getConfirmPreference().nextCycle();
+            holder.setConfirmPreference(next);
+            event.getInventory().setItem(SLOT_CONFIRM_TOGGLE, buildConfirmToggleButton(next));
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.0f);
+            databaseManager.setConfirmPreference(player.getUniqueId(), next.name())
+                    .exceptionally(ex -> {
+                        plugin.getLogger().warning("Failed to save confirm preference for " + player.getName() + ": " + ex.getMessage());
+                        return null;
+                    });
             return;
         }
         if (slot == 53) {
             List<RandomPack> packs = getShopPacks();
             if ((page + 1) * PAGE_SIZE < packs.size()) {
-                open(player, page + 1);
+                open(player, page + 1, holder.getOnReturn());
             }
             return;
         }
@@ -337,11 +402,19 @@ public class PackShopMenu implements Listener {
         if (pack == null || !pack.hasShopListing()) return;
 
         if (click == ClickType.RIGHT) {
-            openPreviewFromShop(player, pack.id(), page);
+            openPreviewFromShop(player, pack.id(), page, holder.getOnReturn());
             return;
         }
 
         UUID uuid = player.getUniqueId();
+        boolean effectiveConfirm = holder.getConfirmPreference().isEffectiveEnabled(configManager.isPackConfirmBeforeBuy());
+        if (effectiveConfirm) {
+            pendingConfirmations.remove(uuid);
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.0f);
+            confirmMenu.open(player, pack, event.getCurrentItem(), page, holder.getOnReturn(), holder.getConfirmPreference());
+            return;
+        }
+
         long now = System.currentTimeMillis();
         PendingConfirmation pending = pendingConfirmations.get(uuid);
         boolean confirmedMatch = pending != null && pending.packId().equals(pack.id()) && now <= pending.expiresAtMillis();
@@ -366,7 +439,11 @@ public class PackShopMenu implements Listener {
         );
     }
 
-    private void openPreviewFromShop(Player player, String packId, int shopPage) {
+    void executeConfirmedPurchase(Player player, RandomPack pack) {
+        attemptPurchase(player, pack);
+    }
+
+    private void openPreviewFromShop(Player player, String packId, int shopPage, Runnable onReturn) {
         packManager.openPreview(player, packId);
         Inventory topInv = player.getOpenInventory().getTopInventory();
         if (topInv.getHolder() instanceof PackPreviewHolder previewHolder
@@ -376,6 +453,7 @@ public class PackShopMenu implements Listener {
             previewHolder.setFromShop(true);
             previewHolder.setReturnShopPage(shopPage);
             previewHolder.setReturnSlot(returnSlot);
+            previewHolder.setReturnShopCallback(onReturn);
             boolean isZh = messageManager.isZh();
             String label = isZh
                     ? "<yellow>返回商店 <gray>(第 " + (shopPage + 1) + " 頁)</gray></yellow>"
@@ -396,7 +474,7 @@ public class PackShopMenu implements Listener {
             return;
         }
         if (holder.getReturnSlot() >= 0 && event.getRawSlot() == holder.getReturnSlot()) {
-            open(player, Math.max(0, holder.getReturnShopPage()));
+            open(player, Math.max(0, holder.getReturnShopPage()), holder.getReturnShopCallback());
         }
     }
 
@@ -566,7 +644,7 @@ public class PackShopMenu implements Listener {
                             );
 
                             if (player.getOpenInventory().getTopInventory().getHolder() instanceof PackShopHolder openHolder) {
-                                open(player, openHolder.getPage());
+                                open(player, openHolder.getPage(), openHolder.getOnReturn());
                             }
                         } finally {
                             purchasingPlayers.remove(uuid);

@@ -21,10 +21,12 @@ import dev.avery.acheckin.storage.DatabaseManager;
 import dev.avery.acheckin.updater.GitHubUpdater;
 import dev.avery.acheckin.webhook.DiscordWebhookService;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 
 public class ACheckInPlugin extends JavaPlugin {
     private DatabaseManager databaseManager;
@@ -32,6 +34,7 @@ public class ACheckInPlugin extends JavaPlugin {
     private GitHubUpdater updater;
     private DrawSeedGenerator drawSeedGenerator;
     private PackDrawAnimationMenu drawAnimationMenu;
+    private PackShopMenu packShopMenu;
 
     @Override
     public void onEnable() {
@@ -65,7 +68,7 @@ public class ACheckInPlugin extends JavaPlugin {
                 configManager, messageManager, packManager, holidayManager, economyService, promptManager
         );
         adminPanel.setCheckInManager(checkInManager);
-        PackShopMenu packShopMenu = new PackShopMenu(
+        packShopMenu = new PackShopMenu(
                 this, configManager, messageManager, packManager, economyService, databaseManager
         );
         CheckInCalendarMenu calendarMenu = new CheckInCalendarMenu(
@@ -80,6 +83,7 @@ public class ACheckInPlugin extends JavaPlugin {
         pm.registerEvents(promptManager, this);
         pm.registerEvents(new AdminGuiListener(adminPanel), this);
         pm.registerEvents(packShopMenu, this);
+        pm.registerEvents(packShopMenu.getConfirmMenu(), this);
         pm.registerEvents(calendarMenu, this);
         pm.registerEvents(drawAnimationMenu, this);
 
@@ -96,7 +100,21 @@ public class ACheckInPlugin extends JavaPlugin {
             registerPlaceholderExpansion(checkInManager, packManager);
         }
 
+        if (pm.getPlugin("ashop") == null && configManager.isAshopMissingNotifyEnabled()) {
+            getLogger().info(messageManager.getPlain("integration.ashop-missing-console", Map.of()));
+        }
+
         getLogger().info("ACheckIn enabled (Paper 26.3 - 26.4 / Java 25).");
+    }
+
+    /**
+     * 供外部插件（如 ashop）開啟禮包商店並帶入返回回呼。
+     */
+    public void openPackShop(Player player, Runnable onReturn) {
+        if (player == null || packShopMenu == null) {
+            return;
+        }
+        packShopMenu.open(player, 0, onReturn);
     }
 
     private void registerPlaceholderExpansion(CheckInManager checkInManager, PackManager packManager) {

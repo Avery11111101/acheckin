@@ -1,5 +1,6 @@
 package dev.avery.acheckin.storage;
 
+import dev.avery.acheckin.gui.shop.ConfirmPreference;
 import dev.avery.acheckin.pack.DrawAnimationMode;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -84,9 +85,11 @@ public class DatabaseManager {
                         stmt.execute("""
                             CREATE TABLE IF NOT EXISTS player_settings (
                                 uuid TEXT PRIMARY KEY,
-                                draw_animation_mode TEXT
+                                draw_animation_mode TEXT,
+                                confirm_before_buy TEXT
                             )
                         """);
+                        ensureColumnExists(conn, "player_settings", "confirm_before_buy", "TEXT");
                     }
                 } catch (SQLException e) {
                     throw new CompletionException(e);
@@ -528,13 +531,31 @@ public class DatabaseManager {
         });
     }
 
+    private void ensureColumnExists(Connection conn, String tableName, String columnName, String columnType) throws SQLException {
+        boolean exists = false;
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("PRAGMA table_info(" + tableName + ")")) {
+            while (rs.next()) {
+                if (columnName.equalsIgnoreCase(rs.getString("name"))) {
+                    exists = true;
+                    break;
+                }
+            }
+        }
+        if (!exists) {
+            try (Statement alter = conn.createStatement()) {
+                alter.execute("ALTER TABLE " + tableName + " ADD COLUMN " + columnName + " " + columnType);
+            }
+        }
+    }
+
     /**
      * 更新或重設玩家的抽獎動畫模式偏好；傳入 {@code null} 代表恢復跟隨全域預設。
      */
     public CompletableFuture<Void> setPlayerDrawAnimationMode(UUID uuid, DrawAnimationMode mode) {
         return runDbAsync(() -> {
             if (mode == null) {
-                String sql = "DELETE FROM player_settings WHERE uuid = ?";
+                String sql = "UPDATE player_settings SET draw_animation_mode = NULL WHERE uuid = ?";
                 try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
                     ps.setString(1, uuid.toString());
                     ps.executeUpdate();
@@ -556,6 +577,62 @@ public class DatabaseManager {
                 ps.executeUpdate();
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to save player draw animation mode: " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * 查詢玩家的購買前確認視窗偏好（三態："FOLLOW_GLOBAL" / "ENABLED" / "DISABLED"）。
+     */
+    public CompletableFuture<String> getConfirmPreference(UUID uuid) {
+        return supplyDbAsync(() -> {
+            String sql = "SELECT confirm_before_buy FROM player_settings WHERE uuid = ?";
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        return ConfirmPreference.fromNullable(rs.getString("confirm_before_buy")).name();
+                    }
+                }
+                return ConfirmPreference.FOLLOW_GLOBAL.name();
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to query player confirm preference: " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * 更新或重設玩家的購買前確認視窗偏好（支援 null / "FOLLOW_GLOBAL" / "ENABLED" / "DISABLED"）。
+     */
+    public CompletableFuture<Void> setConfirmPreference(UUID uuid, String preference) {
+        ConfirmPreference normalized = ConfirmPreference.fromNullable(preference);
+        String dbValue = normalized.toDbValue();
+        return runDbAsync(() -> {
+            if (dbValue == null) {
+                String sql = "UPDATE player_settings SET confirm_before_buy = NULL WHERE uuid = ?";
+                try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                    ps.setString(1, uuid.toString());
+                    ps.executeUpdate();
+                } catch (SQLException e) {
+                    plugin.getLogger().severe("Failed to reset player confirm preference: " + e.getMessage());
+                    throw new CompletionException(e);
+                }
+                return;
+            }
+            String sql = """
+                INSERT INTO player_settings (uuid, confirm_before_buy)
+                VALUES (?, ?)
+                ON CONFLICT(uuid) DO UPDATE SET
+                    confirm_before_buy = excluded.confirm_before_buy
+            """;
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, dbValue);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to save player confirm preference: " + e.getMessage());
                 throw new CompletionException(e);
             }
         });

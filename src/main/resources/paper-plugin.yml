@@ -20,6 +20,10 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
+    ashop:
+      load: AFTER
+      required: false
+      join-classpath: true
 permissions:
   acheckin.use:
     description: Allows using daily check-in, gift boxes, and calendar.

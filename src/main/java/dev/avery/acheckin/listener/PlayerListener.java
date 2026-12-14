@@ -116,6 +116,16 @@ public class PlayerListener implements Listener {
                 return null;
             });
         }
+
+        if (player.hasPermission("acheckin.admin")
+                && configManager.isAshopMissingNotifyEnabled()
+                && Bukkit.getPluginManager().getPlugin("ashop") == null) {
+            Bukkit.getGlobalRegionScheduler().runDelayed(plugin, task -> {
+                if (player.isOnline() && plugin.isEnabled()) {
+                    messageManager.sendNoPrefix(player, "integration.ashop-missing-join", Map.of());
+                }
+            }, 60L);
+        }
     }
 
     private String resolveTodayHolidayDisplayName() {

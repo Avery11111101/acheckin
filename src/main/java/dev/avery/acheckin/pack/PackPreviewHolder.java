@@ -12,6 +12,7 @@ public class PackPreviewHolder implements InventoryHolder {
     private boolean fromShop;
     private int returnShopPage = -1;
     private int returnSlot = -1;
+    private Runnable returnShopCallback;
     private Inventory inventory;
 
     public PackPreviewHolder(String packId) {
@@ -63,6 +64,14 @@ public class PackPreviewHolder implements InventoryHolder {
 
     public void setReturnSlot(int returnSlot) {
         this.returnSlot = returnSlot;
+    }
+
+    public Runnable getReturnShopCallback() {
+        return returnShopCallback;
+    }
+
+    public void setReturnShopCallback(Runnable returnShopCallback) {
+        this.returnShopCallback = returnShopCallback;
     }
 
     public void setInventory(Inventory inventory) {
