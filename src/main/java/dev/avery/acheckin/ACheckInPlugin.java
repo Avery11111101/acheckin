@@ -83,7 +83,6 @@ public class ACheckInPlugin extends JavaPlugin {
         pm.registerEvents(promptManager, this);
         pm.registerEvents(new AdminGuiListener(adminPanel), this);
         pm.registerEvents(packShopMenu, this);
-        pm.registerEvents(packShopMenu.getConfirmMenu(), this);
         pm.registerEvents(calendarMenu, this);
         pm.registerEvents(drawAnimationMenu, this);
 

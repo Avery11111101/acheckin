@@ -149,8 +149,6 @@ public class AdminConfigMenu {
         inv.setItem(38, GuiUtils.langButton(mm, Material.COMPASS,
                 "admin-gui.cfg-draw-anim-name", Map.of(),
                 "admin-gui.cfg-draw-anim-lore", Map.of("%value%", mm.getPlain(animLabelKey, Map.of()))));
-        inv.setItem(39, toggleButton(mm, "admin-gui.cfg-pack-confirm",
-                cfg.getBoolean("pack-shop.confirm-before-buy", true)));
 
         GuiUtils.fillRow(inv, 45, Material.GRAY_STAINED_GLASS_PANE);
         inv.setItem(45, GuiUtils.button(Material.OAK_DOOR, mm.get("admin-gui.back-main"), List.of()));
@@ -274,7 +272,6 @@ public class AdminConfigMenu {
                 cfg.set("pack-draw.default-animation-mode", current.toggle().name());
                 saveAndRefresh(player, false, false);
             }
-            case 39 -> togglePath(player, "pack-shop.confirm-before-buy", true, false, false);
         }
     }
 

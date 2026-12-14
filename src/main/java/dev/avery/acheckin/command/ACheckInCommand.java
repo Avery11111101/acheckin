@@ -11,7 +11,6 @@ import dev.avery.acheckin.checkin.HolidayManager;
 import dev.avery.acheckin.config.ConfigManager;
 import dev.avery.acheckin.economy.EconomyService;
 import dev.avery.acheckin.gui.admin.AdminPanelCoordinator;
-import dev.avery.acheckin.gui.shop.ConfirmPreference;
 import dev.avery.acheckin.gui.shop.PackShopMenu;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.DrawAnimationMode;
@@ -146,28 +145,6 @@ public class ACheckInCommand {
                             }
                             return Command.SINGLE_SUCCESS;
                         }))
-                .then(Commands.literal("confirm")
-                        .requires(src -> src.getSender().hasPermission("acheckin.shop")
-                                || src.getSender().hasPermission("acheckin.use")
-                                || src.getSender().hasPermission("acheckin.admin"))
-                        .executes(ctx -> {
-                            handleConfirmCommand(ctx.getSource().getSender(), null);
-                            return Command.SINGLE_SUCCESS;
-                        })
-                        .then(Commands.argument("action", StringArgumentType.word())
-                                .suggests((ctx, builder) -> {
-                                    String prefix = builder.getRemainingLowerCase();
-                                    for (String option : new String[]{"on", "off", "toggle", "reset"}) {
-                                        if (option.startsWith(prefix)) {
-                                            builder.suggest(option);
-                                        }
-                                    }
-                                    return builder.buildFuture();
-                                })
-                                .executes(ctx -> {
-                                    handleConfirmCommand(ctx.getSource().getSender(), StringArgumentType.getString(ctx, "action"));
-                                    return Command.SINGLE_SUCCESS;
-                                })))
                 .then(Commands.literal("preview")
                         .requires(src -> src.getSender().hasPermission("acheckin.preview") || src.getSender().hasPermission("acheckin.admin"))
                         .then(Commands.argument("pack", StringArgumentType.word())
@@ -706,86 +683,5 @@ public class ACheckInCommand {
                 mode == DrawAnimationMode.TRUE_RANDOM ? "pack.draw-mode-true-note" : "pack.draw-mode-pseudo-note",
                 Map.of()
         );
-    }
-
-    private void handleConfirmCommand(CommandSender sender, String rawArg) {
-        if (!(sender instanceof Player player)) {
-            messageManager.send(sender, "admin.console-player-only");
-            return;
-        }
-        boolean globalDefault = configManager.isPackConfirmBeforeBuy();
-
-        if (rawArg == null || rawArg.isBlank()) {
-            databaseManager.getConfirmPreference(player.getUniqueId()).whenComplete((rawPref, err) -> {
-                if (!plugin.isEnabled()) return;
-                player.getScheduler().run(plugin, task -> {
-                    if (!player.isOnline()) return;
-                    ConfirmPreference pref = err == null ? ConfirmPreference.fromNullable(rawPref) : ConfirmPreference.FOLLOW_GLOBAL;
-                    boolean effective = pref.isEffectiveEnabled(globalDefault);
-                    messageManager.send(player, "shop.confirm-cmd-status", Map.of(
-                            "%status%", messageManager.getPlain(effective ? "admin-gui.enabled" : "admin-gui.disabled", Map.of()),
-                            "%source%", formatConfirmPrefLabel(pref)
-                    ));
-                }, null);
-            });
-            return;
-        }
-
-        String normalized = rawArg.trim().toLowerCase(Locale.ROOT);
-        if ("toggle".equals(normalized)) {
-            databaseManager.getConfirmPreference(player.getUniqueId()).whenComplete((rawPref, err) -> {
-                if (!plugin.isEnabled()) return;
-                ConfirmPreference current = err == null ? ConfirmPreference.fromNullable(rawPref) : ConfirmPreference.FOLLOW_GLOBAL;
-                ConfirmPreference target = current.isEffectiveEnabled(globalDefault)
-                        ? ConfirmPreference.DISABLED
-                        : ConfirmPreference.ENABLED;
-                saveAndNotifyConfirmPref(player, target, globalDefault);
-            });
-            return;
-        }
-
-        ConfirmPreference target = switch (normalized) {
-            case "on", "enable", "enabled", "true" -> ConfirmPreference.ENABLED;
-            case "off", "disable", "disabled", "false" -> ConfirmPreference.DISABLED;
-            case "reset", "default", "follow" -> ConfirmPreference.FOLLOW_GLOBAL;
-            default -> null;
-        };
-        if (target == null) {
-            messageManager.send(player, "shop.confirm-cmd-usage");
-            return;
-        }
-        saveAndNotifyConfirmPref(player, target, globalDefault);
-    }
-
-    private void saveAndNotifyConfirmPref(Player player, ConfirmPreference target, boolean globalDefault) {
-        databaseManager.setConfirmPreference(player.getUniqueId(), target.name()).whenComplete((v, err) -> {
-            if (!plugin.isEnabled()) return;
-            player.getScheduler().run(plugin, task -> {
-                if (!player.isOnline()) return;
-                if (err != null) {
-                    messageManager.send(player, "shop.db-error");
-                    return;
-                }
-                if (target == ConfirmPreference.FOLLOW_GLOBAL) {
-                    boolean effective = target.isEffectiveEnabled(globalDefault);
-                    messageManager.send(player, "shop.confirm-cmd-reset", Map.of(
-                            "%status%", messageManager.getPlain(effective ? "admin-gui.enabled" : "admin-gui.disabled", Map.of())
-                    ));
-                } else {
-                    messageManager.send(player, "shop.confirm-cmd-set", Map.of(
-                            "%status%", formatConfirmPrefLabel(target)
-                    ));
-                }
-            }, null);
-        });
-    }
-
-    private String formatConfirmPrefLabel(ConfirmPreference pref) {
-        String key = switch (pref) {
-            case FOLLOW_GLOBAL -> "shop.confirm-pref-follow";
-            case ENABLED -> "shop.confirm-pref-on";
-            case DISABLED -> "shop.confirm-pref-off";
-        };
-        return messageManager.getPlain(key, Map.of());
     }
 }

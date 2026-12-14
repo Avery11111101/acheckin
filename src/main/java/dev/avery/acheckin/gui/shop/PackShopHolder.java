@@ -14,37 +14,27 @@ public class PackShopHolder implements InventoryHolder {
     private final int page;
     private final int totalPages;
     private final Runnable onReturn;
-    private ConfirmPreference confirmPreference;
     private final Map<Integer, String> slotPackIds = new HashMap<>();
     private final Map<String, int[]> packStats = new HashMap<>();
     private final Map<String, Integer> effectiveDailyLimits = new HashMap<>();
     private Inventory inventory;
 
     public PackShopHolder(int page) {
-        this(page, 1, null, ConfirmPreference.FOLLOW_GLOBAL);
+        this(page, 1, null);
     }
 
     public PackShopHolder(int page, int totalPages) {
-        this(page, totalPages, null, ConfirmPreference.FOLLOW_GLOBAL);
+        this(page, totalPages, null);
     }
 
-    public PackShopHolder(int page, int totalPages, Runnable onReturn, ConfirmPreference confirmPreference) {
+    public PackShopHolder(int page, int totalPages, Runnable onReturn) {
         this.page = page;
         this.totalPages = Math.max(1, totalPages);
         this.onReturn = onReturn;
-        this.confirmPreference = confirmPreference != null ? confirmPreference : ConfirmPreference.FOLLOW_GLOBAL;
     }
 
     public Runnable getOnReturn() {
         return onReturn;
-    }
-
-    public ConfirmPreference getConfirmPreference() {
-        return confirmPreference;
-    }
-
-    public void setConfirmPreference(ConfirmPreference confirmPreference) {
-        this.confirmPreference = confirmPreference != null ? confirmPreference : ConfirmPreference.FOLLOW_GLOBAL;
     }
 
     public int getPage() {

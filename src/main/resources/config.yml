@@ -84,7 +84,3 @@ integration:
   ashop:
     # 未安裝 ashop 時，是否於開機與管理員進服時發送引導提示
     notify-missing: true
-
-pack-shop:
-  # 全域預設：購買禮包前是否彈出確認視窗（預設 true）
-  confirm-before-buy: true
