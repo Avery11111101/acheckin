@@ -75,7 +75,7 @@
 .\gradlew.bat build
 ```
 
-編譯與單元測試完成後的成品位於 `build/libs/acheckin-1.5.0.jar`。
+編譯與單元測試完成後的成品位於 `build/libs/acheckin-1.5.1.jar`。
 
 ---
 

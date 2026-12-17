@@ -2,20 +2,23 @@ package dev.avery.acheckin.gui;
 
 import dev.avery.acheckin.i18n.MessageManager;
 import io.papermc.paper.event.player.AsyncChatEvent;
-import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -34,17 +37,117 @@ public class ChatPromptManager implements Listener {
         String validateAndApply(String input);
     }
 
-    private static final class PromptSession {
-        final String promptTextMm;
-        final PromptValidator validator;
-        final Runnable onCancel;
-        volatile ScheduledTask timeoutTask;
-        volatile boolean completed;
+    /**
+     * 單次聊天輸入工作階段的獨立監聽器，採雙事件與雙優先級防外洩並在下個 tick 延遲註銷。
+     */
+    public final class PromptSession implements Listener {
+        private final UUID playerUuid;
+        private final String promptTextMm;
+        private final PromptValidator validator;
+        private final Runnable onCancel;
+        private final AtomicBoolean handled = new AtomicBoolean(false);
+        private final AtomicBoolean unregisterScheduled = new AtomicBoolean(false);
+        private volatile BukkitTask timeoutTask;
 
-        PromptSession(String promptTextMm, PromptValidator validator, Runnable onCancel) {
+        PromptSession(UUID playerUuid, String promptTextMm, PromptValidator validator, Runnable onCancel) {
+            this.playerUuid = playerUuid;
             this.promptTextMm = promptTextMm;
             this.validator = validator;
             this.onCancel = onCancel;
+        }
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        public void onAsyncChatLowest(AsyncChatEvent event) {
+            if (!event.getPlayer().getUniqueId().equals(playerUuid)) {
+                return;
+            }
+            event.setCancelled(true);
+            event.viewers().clear();
+            handleInput(event.getPlayer(), PLAIN.serialize(event.message()).trim());
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST)
+        public void onAsyncChatHighest(AsyncChatEvent event) {
+            if (!event.getPlayer().getUniqueId().equals(playerUuid)) {
+                return;
+            }
+            event.setCancelled(true);
+            event.viewers().clear();
+        }
+
+        @SuppressWarnings("deprecation")
+        @EventHandler(priority = EventPriority.LOWEST)
+        public void onAsyncPlayerChatLowest(AsyncPlayerChatEvent event) {
+            if (!event.getPlayer().getUniqueId().equals(playerUuid)) {
+                return;
+            }
+            event.setCancelled(true);
+            event.getRecipients().clear();
+            handleInput(event.getPlayer(), event.getMessage().trim());
+        }
+
+        @SuppressWarnings("deprecation")
+        @EventHandler(priority = EventPriority.HIGHEST)
+        public void onAsyncPlayerChatHighest(AsyncPlayerChatEvent event) {
+            if (!event.getPlayer().getUniqueId().equals(playerUuid)) {
+                return;
+            }
+            event.setCancelled(true);
+            event.getRecipients().clear();
+        }
+
+        private void handleInput(Player player, String text) {
+            if (!handled.compareAndSet(false, true)) {
+                return;
+            }
+            sessions.remove(playerUuid, this);
+            cancelTimeout();
+            scheduleUnregister();
+
+            if (plugin == null || !plugin.isEnabled()) {
+                return;
+            }
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!player.isOnline()) return;
+                if (!player.hasPermission("acheckin.admin")) {
+                    messageManager.send(player, "admin.no-permission");
+                    return;
+                }
+                if (text.equalsIgnoreCase("cancel") || text.equals("取消")) {
+                    messageManager.send(player, "admin-gui.chat-cancelled");
+                    if (onCancel != null) {
+                        onCancel.run();
+                    }
+                    return;
+                }
+                String errorMm = validator.validateAndApply(text);
+                if (errorMm != null) {
+                    messageManager.send(player, "admin-gui.chat-invalid-input", Map.of("%error%", errorMm));
+                    startSession(player, promptTextMm, validator, onCancel, false);
+                }
+            });
+        }
+
+        void cancelTimeout() {
+            BukkitTask task = timeoutTask;
+            if (task != null) {
+                try {
+                    task.cancel();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        void scheduleUnregister() {
+            if (!unregisterScheduled.compareAndSet(false, true)) {
+                return;
+            }
+            // 必須延遲至主執行緒下一個 tick 再註銷，確保同事件鏈的 HIGHEST 優先級仍可執行防外洩攔截
+            if (plugin != null && plugin.isEnabled()) {
+                Bukkit.getScheduler().runTask(plugin, () -> HandlerList.unregisterAll(this));
+            } else {
+                HandlerList.unregisterAll(this);
+            }
         }
     }
 
@@ -81,9 +184,10 @@ public class ChatPromptManager implements Listener {
         UUID uuid = player.getUniqueId();
         PromptSession previous = sessions.remove(uuid);
         if (previous != null) {
-            previous.completed = true;
-            cancelTask(previous);
-            if (previous.onCancel != null) {
+            boolean won = previous.handled.compareAndSet(false, true);
+            previous.cancelTimeout();
+            previous.scheduleUnregister();
+            if (won && previous.onCancel != null) {
                 previous.onCancel.run();
             }
         }
@@ -93,18 +197,21 @@ public class ChatPromptManager implements Listener {
             player.closeInventory();
         }
 
-        PromptSession session = new PromptSession(promptTextMm, validator, onCancel);
+        PromptSession session = new PromptSession(uuid, promptTextMm, validator, onCancel);
         sessions.put(uuid, session);
 
         if (plugin != null && plugin.isEnabled()) {
-            session.timeoutTask = Bukkit.getGlobalRegionScheduler().runDelayed(plugin, task -> {
-                if (sessions.remove(uuid, session) && !session.completed) {
-                    session.completed = true;
-                    if (player.isOnline()) {
-                        messageManager.send(player, "admin-gui.chat-timeout");
-                        if (session.onCancel != null) {
-                            session.onCancel.run();
-                        }
+            Bukkit.getPluginManager().registerEvents(session, plugin);
+            session.timeoutTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (!session.handled.compareAndSet(false, true)) {
+                    return;
+                }
+                sessions.remove(uuid, session);
+                session.scheduleUnregister();
+                if (player.isOnline()) {
+                    messageManager.send(player, "admin-gui.chat-timeout");
+                    if (session.onCancel != null) {
+                        session.onCancel.run();
                     }
                 }
             }, DEFAULT_TIMEOUT_TICKS);
@@ -124,54 +231,13 @@ public class ChatPromptManager implements Listener {
         }
     }
 
-    private void cancelTask(PromptSession session) {
-        ScheduledTask task = session.timeoutTask;
-        if (task != null) {
-            try {
-                task.cancel();
-            } catch (Exception ignored) {
-            }
-        }
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST)
-    public void onAsyncChat(AsyncChatEvent event) {
-        Player player = event.getPlayer();
-        PromptSession session = sessions.remove(player.getUniqueId());
-        if (session == null) return;
-
-        session.completed = true;
-        cancelTask(session);
-        event.setCancelled(true);
-        String text = PLAIN.serialize(event.message()).trim();
-
-        Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
-            if (!player.isOnline()) return;
-            if (!player.hasPermission("acheckin.admin")) {
-                messageManager.send(player, "admin.no-permission");
-                return;
-            }
-            if (text.equalsIgnoreCase("cancel") || text.equals("取消")) {
-                messageManager.send(player, "admin-gui.chat-cancelled");
-                if (session.onCancel != null) {
-                    session.onCancel.run();
-                }
-                return;
-            }
-            String errorMm = session.validator.validateAndApply(text);
-            if (errorMm != null) {
-                messageManager.send(player, "admin-gui.chat-invalid-input", Map.of("%error%", errorMm));
-                startSession(player, session.promptTextMm, session.validator, session.onCancel, false);
-            }
-        });
-    }
-
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         PromptSession session = sessions.remove(event.getPlayer().getUniqueId());
         if (session != null) {
-            session.completed = true;
-            cancelTask(session);
+            session.handled.set(true);
+            session.cancelTimeout();
+            session.scheduleUnregister();
         }
     }
 }
