@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "dev.avery.acheckin"
-version = providers.gradleProperty("version").getOrElse("1.5.1")
+version = providers.gradleProperty("version").getOrElse("1.6.0")
 
 java {
     toolchain {
