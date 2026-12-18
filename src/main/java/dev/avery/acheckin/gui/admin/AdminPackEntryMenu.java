@@ -307,6 +307,10 @@ public class AdminPackEntryMenu {
                 "admin-gui.entry-delete-name", Map.of(),
                 "admin-gui.entry-delete-lore", Map.of()));
 
+        inv.setItem(20, GuiUtils.langButton(mm, Material.FILLED_MAP,
+                "admin-gui.entry-makeup-cards-name", Map.of("%amount%", String.valueOf(entry.makeupCards())),
+                "admin-gui.entry-makeup-cards-lore", Map.of("%amount%", String.valueOf(entry.makeupCards()))));
+
         inv.setItem(22, GuiUtils.button(Material.OAK_DOOR, mm.get("admin-gui.back-contents"), List.of()));
         player.openInventory(inv);
     }
@@ -356,7 +360,7 @@ public class AdminPackEntryMenu {
                     if (b64 != null) {
                         PackEntry updated = new PackEntry(entry.id(), entry.weight(), template.getType(), entry.amount(),
                                 ItemSerializer.getDisplayName(template), GuiUtils.extractLoreStrings(template),
-                                entry.commands(), b64);
+                                entry.commands(), b64, entry.makeupCards());
                         updateEntry(pack, idx, updated);
                     }
                     openEntryEditById(player, packId, entry.id(), returnMode, returnListPage);
@@ -370,7 +374,7 @@ public class AdminPackEntryMenu {
                         if (latest != null) {
                             PackEntry cur = latest.entry();
                             updateEntry(latest.pack(), latest.index(), new PackEntry(cur.id(), cur.weight(), mat, cur.amount(),
-                                    cur.displayName(), cur.lore(), cur.commands(), ""));
+                                    cur.displayName(), cur.lore(), cur.commands(), "", cur.makeupCards()));
                         }
                         openEntryEditById(player, packId, entry.id(), returnMode, returnListPage);
                         return null;
@@ -419,7 +423,7 @@ public class AdminPackEntryMenu {
                             List<String> cmds = new ArrayList<>(cur.commands());
                             cmds.add(clean);
                             updateEntry(latest.pack(), latest.index(), new PackEntry(cur.id(), cur.weight(), cur.material(),
-                                    cur.amount(), cur.displayName(), cur.lore(), cmds, cur.serializedItem()));
+                                    cur.amount(), cur.displayName(), cur.lore(), cmds, cur.serializedItem(), cur.makeupCards()));
                         }
                         openEntryEditById(player, packId, entry.id(), returnMode, returnListPage);
                         return null;
@@ -444,7 +448,7 @@ public class AdminPackEntryMenu {
                         if (latest != null) {
                             PackEntry cur = latest.entry();
                             updateEntry(latest.pack(), latest.index(), new PackEntry(cur.id(), GuiUtils.clampWeight(w),
-                                    cur.material(), cur.amount(), cur.displayName(), cur.lore(), cur.commands(), cur.serializedItem()));
+                                    cur.material(), cur.amount(), cur.displayName(), cur.lore(), cur.commands(), cur.serializedItem(), cur.makeupCards()));
                         }
                         openEntryEditById(player, packId, entry.id(), returnMode, returnListPage);
                         return null;
@@ -452,7 +456,7 @@ public class AdminPackEntryMenu {
                 } else {
                     double next = GuiUtils.clampWeight(entry.weight() + (click.isLeftClick() ? 1.0 : -1.0));
                     updateEntry(pack, idx, new PackEntry(entry.id(), next, entry.material(), entry.amount(),
-                            entry.displayName(), entry.lore(), entry.commands(), entry.serializedItem()));
+                            entry.displayName(), entry.lore(), entry.commands(), entry.serializedItem(), entry.makeupCards()));
                     openEntryEditById(player, packId, entry.id(), returnMode, returnListPage);
                 }
             }
@@ -472,7 +476,7 @@ public class AdminPackEntryMenu {
                         if (latest != null) {
                             PackEntry cur = latest.entry();
                             updateEntry(latest.pack(), latest.index(), new PackEntry(cur.id(), cur.weight(),
-                                    cur.material(), amt, cur.displayName(), cur.lore(), cur.commands(), cur.serializedItem()));
+                                    cur.material(), amt, cur.displayName(), cur.lore(), cur.commands(), cur.serializedItem(), cur.makeupCards()));
                         }
                         openEntryEditById(player, packId, entry.id(), returnMode, returnListPage);
                         return null;
@@ -480,7 +484,7 @@ public class AdminPackEntryMenu {
                 } else {
                     int next = Math.clamp(entry.amount() + (click.isLeftClick() ? 1 : -1), 1, 64);
                     updateEntry(pack, idx, new PackEntry(entry.id(), entry.weight(), entry.material(), next,
-                            entry.displayName(), entry.lore(), entry.commands(), entry.serializedItem()));
+                            entry.displayName(), entry.lore(), entry.commands(), entry.serializedItem(), entry.makeupCards()));
                     openEntryEditById(player, packId, entry.id(), returnMode, returnListPage);
                 }
             }
@@ -499,6 +503,34 @@ public class AdminPackEntryMenu {
                         coordinator.openPackContents(player, packId, returnMode, returnListPage);
                         return null;
                     }, () -> openEntryEditById(player, packId, entry.id(), returnMode, returnListPage));
+            case 20 -> {
+                if (click == ClickType.SHIFT_LEFT) {
+                    coordinator.getPromptManager().promptValidated(player, mm.getPlain("admin-gui.prompt-makeup-cards", Map.of()), input -> {
+                        int amt;
+                        try {
+                            amt = Integer.parseInt(input.trim());
+                        } catch (NumberFormatException e) {
+                            return mm.getPlain("admin-gui.err-invalid-number", Map.of());
+                        }
+                        if (amt < 0 || amt > 1000) {
+                            return mm.getPlain("admin-gui.err-invalid-int-range", Map.of("%min%", "0", "%max%", "1000"));
+                        }
+                        EntryLookup latest = findEntry(packId, entry.id(), "");
+                        if (latest != null) {
+                            PackEntry cur = latest.entry();
+                            updateEntry(latest.pack(), latest.index(), new PackEntry(cur.id(), cur.weight(),
+                                    cur.material(), cur.amount(), cur.displayName(), cur.lore(), cur.commands(), cur.serializedItem(), amt));
+                        }
+                        openEntryEditById(player, packId, entry.id(), returnMode, returnListPage);
+                        return null;
+                    }, () -> openEntryEditById(player, packId, entry.id(), returnMode, returnListPage));
+                } else {
+                    int next = Math.clamp(entry.makeupCards() + (click.isLeftClick() ? 1 : -1), 0, 1000);
+                    updateEntry(pack, idx, new PackEntry(entry.id(), entry.weight(), entry.material(), entry.amount(),
+                            entry.displayName(), entry.lore(), entry.commands(), entry.serializedItem(), next));
+                    openEntryEditById(player, packId, entry.id(), returnMode, returnListPage);
+                }
+            }
             case 22 -> coordinator.openPackContents(player, packId, returnMode, returnListPage);
         }
     }
@@ -678,12 +710,12 @@ public class AdminPackEntryMenu {
         String b64 = cur.serializedItem();
         if (b64 == null || b64.isBlank()) {
             return new PackEntry(cur.id(), cur.weight(), cur.material(), cur.amount(),
-                    newDisplayName, cur.lore(), cur.commands(), "");
+                    newDisplayName, cur.lore(), cur.commands(), "", cur.makeupCards());
         }
         ItemStack restored = ItemSerializer.fromBase64(b64);
         if (restored == null || restored.getType().isAir()) {
             return new PackEntry(cur.id(), cur.weight(), cur.material(), cur.amount(),
-                    newDisplayName, cur.lore(), cur.commands(), b64);
+                    newDisplayName, cur.lore(), cur.commands(), b64, cur.makeupCards());
         }
         ItemMeta meta = restored.getItemMeta();
         if (meta != null) {
@@ -695,7 +727,7 @@ public class AdminPackEntryMenu {
             }
         }
         return new PackEntry(cur.id(), cur.weight(), restored.getType(), cur.amount(),
-                ItemSerializer.getDisplayName(restored), cur.lore(), cur.commands(), b64);
+                ItemSerializer.getDisplayName(restored), cur.lore(), cur.commands(), b64, cur.makeupCards());
     }
 
     /**
@@ -705,12 +737,12 @@ public class AdminPackEntryMenu {
         String b64 = cur.serializedItem();
         if (b64 == null || b64.isBlank()) {
             return new PackEntry(cur.id(), cur.weight(), cur.material(), cur.amount(),
-                    cur.displayName(), newLore, cur.commands(), "");
+                    cur.displayName(), newLore, cur.commands(), "", cur.makeupCards());
         }
         ItemStack restored = ItemSerializer.fromBase64(b64);
         if (restored == null || restored.getType().isAir()) {
             return new PackEntry(cur.id(), cur.weight(), cur.material(), cur.amount(),
-                    cur.displayName(), newLore, cur.commands(), b64);
+                    cur.displayName(), newLore, cur.commands(), b64, cur.makeupCards());
         }
         ItemMeta meta = restored.getItemMeta();
         if (meta != null) {
@@ -730,7 +762,7 @@ public class AdminPackEntryMenu {
             }
         }
         return new PackEntry(cur.id(), cur.weight(), restored.getType(), cur.amount(),
-                cur.displayName(), newLore != null ? newLore : List.of(), cur.commands(), b64);
+                cur.displayName(), newLore != null ? newLore : List.of(), cur.commands(), b64, cur.makeupCards());
     }
 
     private EntryLookup findEntry(String packId, String entryId, String fallbackIndexStr) {

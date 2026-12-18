@@ -32,6 +32,11 @@ public class RewardManager {
     private final PackManager packManager;
     private final DatabaseManager databaseManager;
     private final HolidayManager holidayManager;
+    private MakeupCardService makeupCardService;
+
+    public void setMakeupCardService(MakeupCardService makeupCardService) {
+        this.makeupCardService = makeupCardService;
+    }
 
     public RewardManager(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                          PackManager packManager, DatabaseManager databaseManager, HolidayManager holidayManager) {
@@ -100,6 +105,7 @@ public class RewardManager {
                                     holiday.itemsBase64(),
                                     holiday.packs(),
                                     holiday.giftBoxes(),
+                                    0,
                                     streak,
                                     totalDays
                             );
@@ -133,13 +139,17 @@ public class RewardManager {
                 sec.getStringList("items"),
                 sec.getStringList("packs"),
                 sec.getStringList("gift-boxes"),
+                Math.max(0, sec.getInt("makeup-cards", 0)),
                 streak,
                 totalDays
         );
     }
 
     private void deliverRewardBundle(Player player, List<String> commands, List<String> itemsBase64,
-                                     List<String> packs, List<String> giftBoxes, int streak, int totalDays) {
+                                     List<String> packs, List<String> giftBoxes, int makeupCards, int streak, int totalDays) {
+        if (makeupCards > 0 && makeupCardService != null) {
+            makeupCardService.giveMakeupCards(player, makeupCards, MakeupCardService.DeliveryMode.AUTO);
+        }
         if (!commands.isEmpty()) {
             String playerName = player.getName();
             if (!isValidPlayerName(playerName)) {

@@ -166,4 +166,31 @@ public class ConfigManager {
     public boolean isAshopMissingNotifyEnabled() {
         return getConfig().getBoolean("integration.ashop.notify-missing", true);
     }
+
+    public boolean isMakeupEnabled() {
+        return getConfig().getBoolean("makeup.enabled", true);
+    }
+
+    public String getMakeupStorageMode() {
+        String raw = getConfig().getString("makeup.storage-mode", "BOTH");
+        if (raw == null) return "BOTH";
+        String upper = raw.trim().toUpperCase();
+        return switch (upper) {
+            case "SYSTEM", "ITEM", "BOTH" -> upper;
+            default -> "BOTH";
+        };
+    }
+
+    public boolean isMakeupGrantRewards() {
+        return getConfig().getBoolean("makeup.grant-rewards", true);
+    }
+
+    public int getMaxMakeupDays() {
+        return Math.max(0, getConfig().getInt("makeup.max-makeup-days", 0));
+    }
+
+    public String getMakeupCostFormula() {
+        String formula = getConfig().getString("makeup.cost-formula", "1 + {consecutive_makeup}");
+        return (formula == null || formula.isBlank()) ? "1 + {consecutive_makeup}" : formula.trim();
+    }
 }

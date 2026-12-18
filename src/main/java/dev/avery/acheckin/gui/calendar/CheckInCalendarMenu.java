@@ -3,6 +3,7 @@ package dev.avery.acheckin.gui.calendar;
 import dev.avery.acheckin.checkin.CheckInManager;
 import dev.avery.acheckin.checkin.HolidayEvent;
 import dev.avery.acheckin.checkin.HolidayManager;
+import dev.avery.acheckin.checkin.MakeupCardService;
 import dev.avery.acheckin.checkin.MilestoneHelper;
 import dev.avery.acheckin.config.ConfigManager;
 import dev.avery.acheckin.gui.GuiUtils;
@@ -35,9 +36,13 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 玩家簽到進度與 UTC 當月日曆箱子介面（含今日快速簽到、里程碑預覽、節日提示與商店入口）。
@@ -58,6 +63,11 @@ public class CheckInCalendarMenu implements Listener {
     private final HolidayManager holidayManager;
     private final PackManager packManager;
     private final PackShopMenu packShopMenu;
+    private MakeupCardService makeupCardService;
+
+    public void setMakeupCardService(MakeupCardService makeupCardService) {
+        this.makeupCardService = makeupCardService;
+    }
 
     public CheckInCalendarMenu(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                                DatabaseManager databaseManager, CheckInManager checkInManager,
@@ -73,26 +83,31 @@ public class CheckInCalendarMenu implements Listener {
     }
 
     public void open(Player player) {
-        databaseManager.loadPlayer(player.getUniqueId(), player.getName()).whenComplete((data, ex) -> {
-            if (!plugin.isEnabled()) return;
-            if (ex != null || data == null) {
-                plugin.getLogger().warning("Failed to load check-in calendar data for " + player.getName() + ": "
-                        + (ex != null ? ex.getMessage() : "null"));
-                player.getScheduler().run(plugin, task -> {
-                    if (player.isOnline()) {
-                        messageManager.send(player, "shop.db-error");
+        databaseManager.loadPlayer(player.getUniqueId(), player.getName())
+                .thenCombine(databaseManager.loadCheckInHistory(player.getUniqueId()), (data, history) -> new Object[]{data, history})
+                .whenComplete((pair, ex) -> {
+                    if (!plugin.isEnabled()) return;
+                    if (ex != null || pair == null || pair[0] == null) {
+                        plugin.getLogger().warning("Failed to load check-in calendar data for " + player.getName() + ": "
+                                + (ex != null ? ex.getMessage() : "null"));
+                        player.getScheduler().run(plugin, task -> {
+                            if (player.isOnline()) {
+                                messageManager.send(player, "shop.db-error");
+                            }
+                        }, null);
+                        return;
                     }
-                }, null);
-                return;
-            }
-            player.getScheduler().run(plugin, task -> {
-                if (!player.isOnline() || !plugin.isEnabled()) return;
-                openWithData(player, data);
-            }, null);
-        });
+                    PlayerCheckInData data = (PlayerCheckInData) pair[0];
+                    @SuppressWarnings("unchecked")
+                    Map<LocalDate, Boolean> history = (Map<LocalDate, Boolean>) pair[1];
+                    player.getScheduler().run(plugin, task -> {
+                        if (!player.isOnline() || !plugin.isEnabled()) return;
+                        openWithData(player, data, history);
+                    }, null);
+                });
     }
 
-    private void openWithData(Player player, PlayerCheckInData data) {
+    private void openWithData(Player player, PlayerCheckInData data, Map<LocalDate, Boolean> history) {
         long nowMillis = System.currentTimeMillis();
         LocalDate today = checkInManager.getCurrentUtcDate();
         YearMonth yearMonth = YearMonth.from(today);
@@ -100,27 +115,53 @@ public class CheckInCalendarMenu implements Listener {
         int todayDay = today.getDayOfMonth();
         boolean canCheckInToday = configManager.isCheckInEnabled() && checkInManager.canCheckIn(data, nowMillis);
         boolean isZh = messageManager.isZh();
+        boolean makeupEnabled = configManager.isMakeupEnabled() && makeupCardService != null;
+        int maxMakeupDays = configManager.getMaxMakeupDays();
+
+        Set<LocalDate> makeupDates = new HashSet<>();
+        if (history != null) {
+            for (Map.Entry<LocalDate, Boolean> entry : history.entrySet()) {
+                if (Boolean.TRUE.equals(entry.getValue())) {
+                    makeupDates.add(entry.getKey());
+                }
+            }
+        }
 
         int todaySlot = todayDay - 1;
-        CheckInCalendarHolder holder = new CheckInCalendarHolder(todaySlot, canCheckInToday, SHOP_SLOT, CLOSE_SLOT);
-        Component title = messageManager.get("calendar.title", Map.of("%month%", yearMonth.format(MONTH_FORMAT)));
-        Inventory inv = Bukkit.createInventory(holder, 54, title);
-        holder.setInventory(inv);
-
-        LocalDate lastCheckInDate = data.lastCheckInEpoch() > 0
-                ? Instant.ofEpochMilli(data.lastCheckInEpoch()).atZone(ZoneOffset.UTC).toLocalDate()
-                : null;
-        LocalDate streakStart = (lastCheckInDate != null && data.streak() > 0)
-                ? lastCheckInDate.minusDays(data.streak() - 1L)
-                : null;
-
+        Map<Integer, LocalDate> makeupSlots = new HashMap<>();
+        ItemStack[] dayIcons = new ItemStack[daysInMonth];
         for (int day = 1; day <= daysInMonth; day++) {
             LocalDate date = yearMonth.atDay(day);
             List<HolidayEvent> dayHolidays = holidayManager != null
                     ? holidayManager.getActiveHolidays(date)
                     : List.of();
-            ItemStack dayItem = buildDayIcon(day, todayDay, date, canCheckInToday, streakStart, lastCheckInDate, dayHolidays, isZh);
-            inv.setItem(day - 1, dayItem);
+            boolean pastChecked = day < todayDay && CheckInManager.isDateAlreadyCheckedIn(data, history, date);
+            boolean pastMadeUp = pastChecked && history != null && Boolean.TRUE.equals(history.get(date));
+            boolean canMakeupThisDay = false;
+            int makeupCost = 0;
+            if (day < todayDay && !pastChecked && makeupEnabled) {
+                long daysAgo = ChronoUnit.DAYS.between(date, today);
+                if (maxMakeupDays <= 0 || daysAgo <= maxMakeupDays) {
+                    canMakeupThisDay = true;
+                    int adj = MakeupCardService.countAdjacentMakeupDays(makeupDates, date);
+                    makeupCost = MakeupCardService.computeMakeupCost(
+                            configManager.getMakeupCostFormula(), adj, data.streak(), data.totalDays()
+                    );
+                    makeupSlots.put(day - 1, date);
+                }
+            }
+            dayIcons[day - 1] = buildDayIcon(
+                    day, todayDay, canCheckInToday, pastChecked, pastMadeUp, canMakeupThisDay, makeupCost, dayHolidays, isZh
+            );
+        }
+
+        CheckInCalendarHolder holder = new CheckInCalendarHolder(todaySlot, canCheckInToday, SHOP_SLOT, CLOSE_SLOT, makeupSlots);
+        Component title = messageManager.get("calendar.title", Map.of("%month%", yearMonth.format(MONTH_FORMAT)));
+        Inventory inv = Bukkit.createInventory(holder, 54, title);
+        holder.setInventory(inv);
+
+        for (int day = 1; day <= daysInMonth; day++) {
+            inv.setItem(day - 1, dayIcons[day - 1]);
         }
 
         ItemStack paddingPane = GuiUtils.button(Material.BLACK_STAINED_GLASS_PANE, " ", List.of());
@@ -139,8 +180,9 @@ public class CheckInCalendarMenu implements Listener {
         player.openInventory(inv);
     }
 
-    private ItemStack buildDayIcon(int day, int todayDay, LocalDate date, boolean canCheckInToday,
-                                   LocalDate streakStart, LocalDate lastCheckInDate,
+    private ItemStack buildDayIcon(int day, int todayDay, boolean canCheckInToday,
+                                   boolean pastChecked, boolean pastMadeUp,
+                                   boolean canMakeupThisDay, int makeupCost,
                                    List<HolidayEvent> dayHolidays, boolean isZh) {
         Material material;
         Component displayName;
@@ -158,10 +200,18 @@ public class CheckInCalendarMenu implements Listener {
                 displayName = messageManager.get("calendar.day-today-checked", Map.of("%day%", String.valueOf(day)));
             }
         } else if (day < todayDay) {
-            boolean checked = streakStart != null && !date.isBefore(streakStart) && !date.isAfter(lastCheckInDate);
-            if (checked) {
+            if (pastChecked) {
                 material = Material.LIME_STAINED_GLASS_PANE;
-                displayName = messageManager.get("calendar.day-checked", Map.of("%day%", String.valueOf(day)));
+                displayName = messageManager.get(pastMadeUp ? "calendar.day-makeup-checked" : "calendar.day-checked",
+                        Map.of("%day%", String.valueOf(day)));
+                if (pastMadeUp) {
+                    glint = true;
+                }
+            } else if (canMakeupThisDay) {
+                material = Material.ORANGE_STAINED_GLASS_PANE;
+                displayName = messageManager.get("calendar.day-missed", Map.of("%day%", String.valueOf(day)));
+                lore.add(messageManager.get("calendar.day-click-makeup", Map.of("%cost%", String.valueOf(makeupCost)))
+                        .decoration(TextDecoration.ITALIC, false));
             } else {
                 material = Material.RED_STAINED_GLASS_PANE;
                 displayName = messageManager.get("calendar.day-missed", Map.of("%day%", String.valueOf(day)));
@@ -206,6 +256,15 @@ public class CheckInCalendarMenu implements Listener {
                     .decoration(TextDecoration.ITALIC, false));
             lore.add(messageManager.get("calendar.summary-total", Map.of("%total%", String.valueOf(data.totalDays())))
                     .decoration(TextDecoration.ITALIC, false));
+            if (configManager.isMakeupEnabled()) {
+                int sysCards = data.makeupCards();
+                int invCards = makeupCardService != null ? makeupCardService.countInventoryCards(player) : 0;
+                lore.add(messageManager.get("calendar.summary-makeup-cards", Map.of(
+                        "%system%", String.valueOf(sysCards),
+                        "%item%", String.valueOf(invCards),
+                        "%total_cards%", String.valueOf(sysCards + invCards)
+                )).decoration(TextDecoration.ITALIC, false));
+            }
 
             String statusRaw;
             if (!configManager.isCheckInEnabled()) {
@@ -308,6 +367,7 @@ public class CheckInCalendarMenu implements Listener {
         ConfigurationSection sec = info.section();
         int itemsCount = sec.getStringList("items").size();
         int cmdsCount = sec.getStringList("commands").size();
+        int makeupCards = Math.max(0, sec.getInt("makeup-cards", 0));
         List<String> packs = sec.getStringList("packs");
         List<String> boxes = sec.getStringList("gift-boxes");
 
@@ -315,6 +375,12 @@ public class CheckInCalendarMenu implements Listener {
                 ? (isZh ? "<gold>▸ 連續 " + info.targetDays() + " 天獎勵：</gold>" : "<gold>▸ " + info.targetDays() + "-Day Streak Reward:</gold>")
                 : (isZh ? "<aqua>▸ 累積 " + info.targetDays() + " 天獎勵：</aqua>" : "<aqua>▸ " + info.targetDays() + "-Day Total Reward:</aqua>");
         lore.add(GuiUtils.MM.deserialize(header).decoration(TextDecoration.ITALIC, false));
+
+        if (makeupCards > 0) {
+            lore.add(GuiUtils.MM.deserialize(isZh
+                    ? "  <gray>補簽卡：<gold>" + makeupCards + "</gold> 張</gray>"
+                    : "  <gray>Makeup Cards: <gold>" + makeupCards + "</gold></gray>").decoration(TextDecoration.ITALIC, false));
+        }
 
         if (itemsCount > 0) {
             lore.add(GuiUtils.MM.deserialize(isZh
@@ -376,6 +442,21 @@ public class CheckInCalendarMenu implements Listener {
             }
             player.closeInventory();
             checkInManager.attemptCheckIn(player);
+            return;
+        }
+        LocalDate makeupDate = holder.getMakeupDateAt(slot);
+        if (makeupDate != null) {
+            if (!player.hasPermission("acheckin.use")) {
+                messageManager.send(player, "admin.no-permission");
+                player.closeInventory();
+                return;
+            }
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.1f);
+            checkInManager.attemptPlayerMakeup(player, makeupDate, () -> {
+                if (player.isOnline()) {
+                    open(player);
+                }
+            });
         }
     }
 

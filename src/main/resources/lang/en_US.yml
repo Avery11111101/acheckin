@@ -76,7 +76,27 @@ admin:
   makeup-success: "<green>Completed makeup check-in for <yellow>%player%</yellow> (Streak: %streak%, Total: %total%).</green>"
   reset-success: "<yellow>Reset check-in records for <white>%player%</white>.</yellow>"
   reset-cooldown-success: "<green>Reset check-in cooldown for <yellow>%player%</yellow> (streak and total preserved); they can check in now.</green>"
-  usage: "<yellow>Usage: /acheckin \\<status|calendar|menu|shop|preview \\<pack>|admin \\<edit|gui|makeup|reset|resetcooldown|reload|givebox>|update [check|latest|prerelease|tag]></yellow>"
+  makeupcard-give: "<green>Gave <white>%amount%</white> makeup card(s) (<aqua>%type%</aqua>) to <yellow>%player%</yellow>.</green>"
+  makeupcard-remove: "<yellow>Removed <white>%amount%</white> makeup card(s) (<aqua>%type%</aqua>) from <white>%player%</white>.</yellow>"
+  makeupcard-set: "<green>Set <yellow>%player%</yellow>'s system makeup card balance to <white>%amount%</white>.</green>"
+  makeupcard-info: "<aqua>%player%</aqua><gray>'s makeup cards: System <gold>%system%</gold> | Inventory <gold>%item%</gold> | Total <yellow>%total%</yellow>.</gray>"
+  usage: "<yellow>Usage: /acheckin \\<status|calendar|menu|makeup|shop|preview \\<pack>|admin \\<edit|gui|makeup|makeupcard|reset|resetcooldown|reload|givebox>|update [check|latest|prerelease|tag]></yellow>"
+
+makeup:
+  disabled: "<red>Makeup check-in is currently disabled.</red>"
+  invalid-date: "<red>Invalid makeup date! Please select a past date (format: yyyy-MM-dd).</red>"
+  too-old: "<red>That date exceeds the maximum makeup limit (last <yellow>%days%</yellow> days only).</red>"
+  already-checked: "<gray>Date <white>%date%</white> has already been checked in.</gray>"
+  insufficient-cards: "<red>Not enough makeup cards! Requires <yellow>%cost%</yellow>, you have <white>%available%</white>.</red>"
+  success: "<green>Makeup check-in succeeded for <yellow>%date%</yellow> (cost: <gold>%cost%</gold> card(s))! Streak: <gold>%streak%</gold> | Total: <gold>%total%</gold>.</green>"
+  received: "<green>You received <gold>%amount%</gold> makeup card(s) (<aqua>%type%</aqua>)!</green>"
+  deposit-disabled-item-mode: "<red>Server is in ITEM-only mode; depositing into system balance is disabled.</red>"
+  deposit-invalid-amount: "<red>Please enter a positive number or 'all'.</red>"
+  deposit-none: "<yellow>You do not have any physical makeup cards in your inventory.</yellow>"
+  deposit-success: "<green>Deposited <gold>%amount%</gold> physical makeup card(s) into system balance! Balance: <yellow>%balance%</yellow>.</green>"
+  auto-absorbed: "<green>Automatically deposited <gold>%amount%</gold> makeup card(s) into your system balance!</green>"
+  type-system: "System Balance"
+  type-item: "Physical Item"
 
 shop:
   title: "<gold><bold>ACheckIn Pack Shop</bold></gold>"
@@ -113,14 +133,17 @@ shop:
 calendar:
   title: "<gold><bold>Check-In Calendar (%month%)</bold></gold>"
   day-checked: "<green><bold>Day %day% (Checked In)</bold></green>"
+  day-makeup-checked: "<aqua><bold>Day %day% (Made Up)</bold></aqua>"
   day-today-available: "<yellow><bold>Day %day% (Available Today)</bold></yellow>"
   day-today-checked: "<green><bold>Day %day% (Completed Today)</bold></green>"
   day-missed: "<gray>Day %day% (Missed)</gray>"
   day-future: "<dark_gray>Day %day% (Upcoming)</dark_gray>"
   day-click-checkin: "<green>Click to check in now!</green>"
+  day-click-makeup: "<gold>Click to make up this day (Cost: <yellow>%cost%</yellow> card(s))</gold>"
   summary-title: "<aqua><bold>My Check-In Stats</bold></aqua>"
   summary-streak: "<gray>Current Streak: <gold>%streak%</gold> day(s)</gray>"
   summary-total: "<gray>Total Check-Ins: <gold>%total%</gold> day(s)</gray>"
+  summary-makeup-cards: "<gray>Makeup Cards: System <gold>%system%</gold> | Bag <gold>%item%</gold> (Total: <yellow>%total_cards%</yellow>)</gray>"
   summary-status: "<gray>Today's Status: %status%</gray>"
   milestone-next: "<gray>Next Milestone: <yellow>%milestone%</yellow></gray>"
   shop-button: "<gold><bold>Open Pack Shop</bold></gold>"
@@ -653,6 +676,33 @@ admin-gui:
   err-invalid-id: "ID may only contain letters, digits, underscores (_), and hyphens (-)"
   err-duplicate-id: "ID '%id%' already exists; please choose another"
   err-confirm-required: "Please type 'confirm' to confirm deletion"
+  err-invalid-formula: "Invalid formula (supports + - * / () and {consecutive_makeup}, {streak}, {total_days})"
+  unit-unlimited: "Unlimited"
+  unit-days: "%value% day(s)"
+  cfg-makeup-enabled: "Makeup Card System"
+  cfg-makeup-storage-name: "<gold>Makeup Card Storage Mode</gold>"
+  cfg-makeup-storage-lore:
+    - "<gray>Current: <yellow>%value%</yellow></gray>"
+    - "<gray>BOTH: Hybrid (default) | SYSTEM: Auto-deposit | ITEM: Physical only</gray>"
+    - "<green>Click to cycle</green>"
+  cfg-makeup-rewards: "Grant Rewards on Makeup"
+  cfg-makeup-max-days-name: "<gold>Max Makeup Days (0=Unlimited)</gold>"
+  cfg-makeup-formula-name: "<gold>Makeup Cost Formula</gold>"
+  cfg-makeup-formula-lore:
+    - "<gray>Current: <yellow>%value%</yellow></gray>"
+    - "<gray>Vars: {consecutive_makeup}, {streak}, {total_days}</gray>"
+    - "<green>Click to edit formula</green>"
+  prompt-makeup-max-days: "Enter max makeup days (0 for unlimited):"
+  prompt-makeup-formula: "Enter makeup cost formula (e.g. 1 + {consecutive_makeup} or 1):"
+  prompt-makeup-cards: "Enter makeup cards to grant (0 for none, max 1000):"
+  reward-makeup-cards-name: "<gold>Bonus Makeup Cards: <yellow>%amount%</yellow></gold>"
+  reward-makeup-cards-lore:
+    - "<gray>Left +1 | Right -1 | Shift+Left to enter amount</gray>"
+    - "<gray>Delivered according to config storage-mode</gray>"
+  entry-makeup-cards-name: "<gold>Bonus Makeup Cards: <yellow>%amount%</yellow></gold>"
+  entry-makeup-cards-lore:
+    - "<gray>Extra makeup cards granted with this entry</gray>"
+    - "<gray>Left +1 | Right -1 | Shift+Left to enter amount</gray>"
 
 updater:
   disabled: "<red>Auto-updater is currently disabled.</red>"
@@ -681,6 +731,9 @@ discord:
   check-in:
     title: "Daily Check-In"
     description: "Player: **%player%**\nStreak: `%streak%` | Total: `%total%`"
+  player-makeup:
+    title: "Player Makeup Check-In"
+    description: "Player: **%player%**\nDate: `%date%` | Cost: `%cost%` card(s)\nStreak: `%streak%` | Total: `%total%`"
   admin-makeup:
     title: "Admin Makeup Check-In"
     description: "Admin: **%admin%**\nTarget: **%player%**\nNew Streak: `%streak%` | Total: `%total%`"

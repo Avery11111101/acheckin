@@ -3,6 +3,7 @@ package dev.avery.acheckin.listener;
 import dev.avery.acheckin.checkin.CheckInManager;
 import dev.avery.acheckin.checkin.HolidayEvent;
 import dev.avery.acheckin.checkin.HolidayManager;
+import dev.avery.acheckin.checkin.MakeupCardService;
 import dev.avery.acheckin.config.ConfigManager;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.PackManager;
@@ -18,6 +19,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.ItemDespawnEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -30,6 +32,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public class PlayerListener implements Listener {
@@ -41,6 +44,16 @@ public class PlayerListener implements Listener {
     private final PackManager packManager;
     private final HolidayManager holidayManager;
     private final GitHubUpdater updater;
+    private MakeupCardService makeupCardService;
+    private volatile Consumer<Player> calendarOpener;
+
+    public void setMakeupCardService(MakeupCardService makeupCardService) {
+        this.makeupCardService = makeupCardService;
+    }
+
+    public void setCalendarOpener(Consumer<Player> calendarOpener) {
+        this.calendarOpener = calendarOpener;
+    }
 
     public PlayerListener(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                           DatabaseManager databaseManager, CheckInManager checkInManager,
@@ -66,6 +79,14 @@ public class PlayerListener implements Listener {
         Player player = event.getPlayer();
         databaseManager.loadPlayer(player.getUniqueId(), player.getName())
                 .thenAccept(checkInManager::updateCache);
+
+        if (makeupCardService != null && "SYSTEM".equals(configManager.getMakeupStorageMode())) {
+            player.getScheduler().runDelayed(plugin, t -> {
+                if (player.isOnline()) {
+                    absorbMakeupCardsIfSystemMode(player);
+                }
+            }, null, 5L);
+        }
 
         if (configManager.isCheckInEnabled()
                 && configManager.isJoinNotifyEnabled()
@@ -154,6 +175,10 @@ public class PlayerListener implements Listener {
         if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
 
         ItemStack item = event.getItem();
+        if (makeupCardService != null && makeupCardService.isMakeupCard(item)) {
+            handleMakeupCardInteract(event, item);
+            return;
+        }
         if (!packManager.isGiftBox(item)) return;
 
         // 無論主手或副手，先取消互動/方塊放置，避免副手放置導致禮物盒遺失 PDC 標籤
@@ -305,6 +330,81 @@ public class PlayerListener implements Listener {
             }
         }
         return null;
+    }
+
+    private void handleMakeupCardInteract(PlayerInteractEvent event, ItemStack item) {
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        if (event.getHand() != EquipmentSlot.HAND) {
+            return;
+        }
+        if (!player.hasPermission("acheckin.use")) {
+            messageManager.send(player, "admin.no-permission");
+            return;
+        }
+        if (!configManager.isMakeupEnabled()) {
+            messageManager.send(player, "makeup.disabled");
+            return;
+        }
+        String storageMode = configManager.getMakeupStorageMode();
+        if (player.isSneaking() || "SYSTEM".equals(storageMode)) {
+            if ("ITEM".equals(storageMode)) {
+                messageManager.send(player, "makeup.deposit-disabled-item-mode");
+                return;
+            }
+            int handAmount = item.getAmount();
+            if (handAmount <= 0) return;
+            player.getInventory().setItemInMainHand(null);
+            makeupCardService.adjustSystemCards(player.getUniqueId(), player.getName(), handAmount)
+                    .whenComplete((newBal, ex) -> {
+                        if (!plugin.isEnabled()) return;
+                        player.getScheduler().run(plugin, t -> {
+                            if (!player.isOnline()) return;
+                            if (ex != null) {
+                                makeupCardService.givePhysicalCards(player, handAmount);
+                                messageManager.send(player, "shop.db-error");
+                                return;
+                            }
+                            player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.3f);
+                            messageManager.send(player, "makeup.deposit-success", Map.of(
+                                    "%amount%", String.valueOf(handAmount),
+                                    "%balance%", String.valueOf(newBal)
+                            ));
+                        }, null);
+                    });
+            return;
+        }
+        Consumer<Player> opener = this.calendarOpener;
+        if (opener != null) {
+            opener.accept(player);
+        }
+    }
+
+    @EventHandler
+    public void onPlayerPickupMakeupCard(EntityPickupItemEvent event) {
+        if (!(event.getEntity() instanceof Player player)) return;
+        if (makeupCardService == null || !"SYSTEM".equals(configManager.getMakeupStorageMode())) return;
+        if (!makeupCardService.isMakeupCard(event.getItem().getItemStack())) return;
+        player.getScheduler().runDelayed(plugin, t -> {
+            if (player.isOnline()) {
+                absorbMakeupCardsIfSystemMode(player);
+            }
+        }, null, 1L);
+    }
+
+    private void absorbMakeupCardsIfSystemMode(Player player) {
+        if (makeupCardService == null || !"SYSTEM".equals(configManager.getMakeupStorageMode())) return;
+        int count = makeupCardService.countInventoryCards(player);
+        if (count <= 0) return;
+        makeupCardService.depositInventoryCards(player, count).thenAccept(deposited -> {
+            if (deposited > 0 && plugin.isEnabled()) {
+                player.getScheduler().run(plugin, t -> {
+                    if (player.isOnline()) {
+                        messageManager.send(player, "makeup.auto-absorbed", Map.of("%amount%", String.valueOf(deposited)));
+                    }
+                }, null);
+            }
+        });
     }
 
     @EventHandler

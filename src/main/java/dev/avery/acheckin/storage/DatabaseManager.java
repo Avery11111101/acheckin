@@ -10,6 +10,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -60,7 +63,18 @@ public class DatabaseManager {
                                 player_name TEXT NOT NULL,
                                 streak INTEGER NOT NULL DEFAULT 0,
                                 total_days INTEGER NOT NULL DEFAULT 0,
-                                last_checkin_epoch BIGINT NOT NULL DEFAULT 0
+                                last_checkin_epoch BIGINT NOT NULL DEFAULT 0,
+                                makeup_cards INTEGER NOT NULL DEFAULT 0
+                            )
+                        """);
+                        ensureMakeupCardsColumn(conn);
+                        stmt.execute("""
+                            CREATE TABLE IF NOT EXISTS player_checkin_history (
+                                uuid TEXT NOT NULL,
+                                check_date TEXT NOT NULL,
+                                is_makeup INTEGER NOT NULL DEFAULT 0,
+                                created_at BIGINT NOT NULL,
+                                PRIMARY KEY (uuid, check_date)
                             )
                         """);
                         stmt.execute("""
@@ -100,6 +114,24 @@ public class DatabaseManager {
         }
     }
 
+    private void ensureMakeupCardsColumn(Connection conn) throws SQLException {
+        boolean hasColumn = false;
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("PRAGMA table_info(player_checkin)")) {
+            while (rs.next()) {
+                if ("makeup_cards".equalsIgnoreCase(rs.getString("name"))) {
+                    hasColumn = true;
+                    break;
+                }
+            }
+        }
+        if (!hasColumn) {
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("ALTER TABLE player_checkin ADD COLUMN makeup_cards INTEGER NOT NULL DEFAULT 0");
+            }
+        }
+    }
+
     private Connection getConnection() throws SQLException {
         if (connectionClosed) {
             throw new SQLException("DatabaseManager connection is closed");
@@ -134,7 +166,7 @@ public class DatabaseManager {
 
     public CompletableFuture<PlayerCheckInData> loadPlayer(UUID uuid, String playerName) {
         return supplyDbAsync(() -> {
-            String sql = "SELECT player_name, streak, total_days, last_checkin_epoch FROM player_checkin WHERE uuid = ?";
+            String sql = "SELECT player_name, streak, total_days, last_checkin_epoch, makeup_cards FROM player_checkin WHERE uuid = ?";
             try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
                 ps.setString(1, uuid.toString());
                 try (ResultSet rs = ps.executeQuery()) {
@@ -144,7 +176,8 @@ public class DatabaseManager {
                                 playerName != null ? playerName : rs.getString("player_name"),
                                 rs.getInt("streak"),
                                 rs.getInt("total_days"),
-                                rs.getLong("last_checkin_epoch")
+                                rs.getLong("last_checkin_epoch"),
+                                Math.max(0, rs.getInt("makeup_cards"))
                         );
                     }
                 }
@@ -165,7 +198,7 @@ public class DatabaseManager {
         }
         return supplyDbAsync(() -> {
             String sql = """
-                SELECT uuid, player_name, streak, total_days, last_checkin_epoch
+                SELECT uuid, player_name, streak, total_days, last_checkin_epoch, makeup_cards
                 FROM player_checkin
                 WHERE LOWER(player_name) = LOWER(?)
                 ORDER BY last_checkin_epoch DESC
@@ -181,7 +214,8 @@ public class DatabaseManager {
                                 rs.getString("player_name"),
                                 rs.getInt("streak"),
                                 rs.getInt("total_days"),
-                                rs.getLong("last_checkin_epoch")
+                                rs.getLong("last_checkin_epoch"),
+                                Math.max(0, rs.getInt("makeup_cards"))
                         ));
                     }
                 }
@@ -196,13 +230,14 @@ public class DatabaseManager {
     public CompletableFuture<Void> savePlayer(PlayerCheckInData data) {
         return runDbAsync(() -> {
             String sql = """
-                INSERT INTO player_checkin (uuid, player_name, streak, total_days, last_checkin_epoch)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO player_checkin (uuid, player_name, streak, total_days, last_checkin_epoch, makeup_cards)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(uuid) DO UPDATE SET
                     player_name = excluded.player_name,
                     streak = excluded.streak,
                     total_days = excluded.total_days,
-                    last_checkin_epoch = excluded.last_checkin_epoch
+                    last_checkin_epoch = excluded.last_checkin_epoch,
+                    makeup_cards = excluded.makeup_cards
             """;
             try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
                 ps.setString(1, data.uuid().toString());
@@ -210,6 +245,7 @@ public class DatabaseManager {
                 ps.setInt(3, data.streak());
                 ps.setInt(4, data.totalDays());
                 ps.setLong(5, data.lastCheckInEpoch());
+                ps.setInt(6, Math.max(0, data.makeupCards()));
                 ps.executeUpdate();
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to save player check-in data: " + e.getMessage());
@@ -220,10 +256,16 @@ public class DatabaseManager {
 
     public CompletableFuture<Void> resetPlayer(UUID uuid) {
         return runDbAsync(() -> {
-            String sql = "DELETE FROM player_checkin WHERE uuid = ?";
-            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
-                ps.setString(1, uuid.toString());
-                ps.executeUpdate();
+            try {
+                Connection conn = getConnection();
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM player_checkin WHERE uuid = ?")) {
+                    ps.setString(1, uuid.toString());
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM player_checkin_history WHERE uuid = ?")) {
+                    ps.setString(1, uuid.toString());
+                    ps.executeUpdate();
+                }
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to reset player check-in data: " + e.getMessage());
                 throw new CompletionException(e);
@@ -556,6 +598,134 @@ public class DatabaseManager {
                 ps.executeUpdate();
             } catch (SQLException e) {
                 plugin.getLogger().severe("Failed to save player draw animation mode: " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * 原子化增減玩家的系統補簽卡額度，並回傳更新後的系統額度（下限為 0）。
+     */
+    public CompletableFuture<Integer> adjustMakeupCards(UUID uuid, String playerName, int delta) {
+        return supplyDbAsync(() -> {
+            String safeName = (playerName != null && !playerName.isBlank()) ? playerName : uuid.toString();
+            String upsertSql = """
+                INSERT INTO player_checkin (uuid, player_name, streak, total_days, last_checkin_epoch, makeup_cards)
+                VALUES (?, ?, 0, 0, 0, MAX(0, ?))
+                ON CONFLICT(uuid) DO UPDATE SET
+                    player_name = excluded.player_name,
+                    makeup_cards = MAX(0, player_checkin.makeup_cards + ?)
+            """;
+            String selectSql = "SELECT makeup_cards FROM player_checkin WHERE uuid = ?";
+            try {
+                Connection conn = getConnection();
+                try (PreparedStatement ps = conn.prepareStatement(upsertSql)) {
+                    ps.setString(1, uuid.toString());
+                    ps.setString(2, safeName);
+                    ps.setInt(3, delta);
+                    ps.setInt(4, delta);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = conn.prepareStatement(selectSql)) {
+                    ps.setString(1, uuid.toString());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        return rs.next() ? Math.max(0, rs.getInt("makeup_cards")) : 0;
+                    }
+                }
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to adjust makeup cards for " + uuid + ": " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * 直接設定玩家的系統補簽卡額度（下限為 0）。
+     */
+    public CompletableFuture<Integer> setMakeupCards(UUID uuid, String playerName, int amount) {
+        int clamped = Math.max(0, amount);
+        return supplyDbAsync(() -> {
+            String safeName = (playerName != null && !playerName.isBlank()) ? playerName : uuid.toString();
+            String sql = """
+                INSERT INTO player_checkin (uuid, player_name, streak, total_days, last_checkin_epoch, makeup_cards)
+                VALUES (?, ?, 0, 0, 0, ?)
+                ON CONFLICT(uuid) DO UPDATE SET
+                    player_name = excluded.player_name,
+                    makeup_cards = excluded.makeup_cards
+            """;
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, safeName);
+                ps.setInt(3, clamped);
+                ps.executeUpdate();
+                return clamped;
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to set makeup cards for " + uuid + ": " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * 記錄玩家的每日簽到或補簽歷史（若日期已存在則忽略，避免覆寫）。
+     */
+    public CompletableFuture<Boolean> recordCheckInHistory(UUID uuid, LocalDate date, boolean isMakeup) {
+        return supplyDbAsync(() -> {
+            String sql = """
+                INSERT OR IGNORE INTO player_checkin_history (uuid, check_date, is_makeup, created_at)
+                VALUES (?, ?, ?, ?)
+            """;
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, date.toString());
+                ps.setInt(3, isMakeup ? 1 : 0);
+                ps.setLong(4, System.currentTimeMillis());
+                return ps.executeUpdate() > 0;
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to record check-in history for " + uuid + ": " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * 刪除指定日期的簽到歷史（用於交易失敗回滾）。
+     */
+    public CompletableFuture<Void> deleteCheckInHistoryDate(UUID uuid, LocalDate date) {
+        return runDbAsync(() -> {
+            String sql = "DELETE FROM player_checkin_history WHERE uuid = ? AND check_date = ?";
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, date.toString());
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to delete check-in history for " + uuid + ": " + e.getMessage());
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * 載入玩家所有已簽到／補簽日期（key = LocalDate, value = true 表示為補簽、false 表示正常簽到）。
+     */
+    public CompletableFuture<Map<LocalDate, Boolean>> loadCheckInHistory(UUID uuid) {
+        return supplyDbAsync(() -> {
+            String sql = "SELECT check_date, is_makeup FROM player_checkin_history WHERE uuid = ? ORDER BY check_date ASC";
+            Map<LocalDate, Boolean> result = new LinkedHashMap<>();
+            try (PreparedStatement ps = getConnection().prepareStatement(sql)) {
+                ps.setString(1, uuid.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        try {
+                            LocalDate d = LocalDate.parse(rs.getString("check_date"));
+                            result.put(d, rs.getInt("is_makeup") != 0);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                return result;
+            } catch (SQLException e) {
+                plugin.getLogger().severe("Failed to load check-in history for " + uuid + ": " + e.getMessage());
                 throw new CompletionException(e);
             }
         });

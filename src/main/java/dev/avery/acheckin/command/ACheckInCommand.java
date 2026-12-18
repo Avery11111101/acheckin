@@ -8,6 +8,7 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.avery.acheckin.checkin.CheckInManager;
 import dev.avery.acheckin.checkin.HolidayManager;
+import dev.avery.acheckin.checkin.MakeupCardService;
 import dev.avery.acheckin.config.ConfigManager;
 import dev.avery.acheckin.economy.EconomyService;
 import dev.avery.acheckin.gui.admin.AdminPanelCoordinator;
@@ -31,6 +32,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -55,7 +57,12 @@ public class ACheckInCommand {
     private final AdminPanelCoordinator adminPanel;
     private final PackShopMenu packShopMenu;
     private final PackDrawAnimationMenu drawAnimationMenu;
+    private volatile MakeupCardService makeupCardService;
     private volatile Consumer<Player> calendarOpener;
+
+    public void setMakeupCardService(MakeupCardService makeupCardService) {
+        this.makeupCardService = makeupCardService;
+    }
 
     public ACheckInCommand(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                            DatabaseManager databaseManager, CheckInManager checkInManager,
@@ -111,6 +118,34 @@ public class ACheckInCommand {
                     handleCalendarCommand(ctx.getSource().getSender());
                     return Command.SINGLE_SUCCESS;
                 }))
+                .then(Commands.literal("makeup")
+                        .executes(ctx -> {
+                            handleCalendarCommand(ctx.getSource().getSender());
+                            return Command.SINGLE_SUCCESS;
+                        })
+                        .then(Commands.literal("deposit")
+                                .executes(ctx -> {
+                                    handlePlayerMakeupDeposit(ctx.getSource().getSender(), "all");
+                                    return Command.SINGLE_SUCCESS;
+                                })
+                                .then(Commands.argument("amount", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> {
+                                            for (String opt : new String[]{"all", "1", "5", "10"}) {
+                                                if (opt.startsWith(builder.getRemainingLowerCase())) {
+                                                    builder.suggest(opt);
+                                                }
+                                            }
+                                            return builder.buildFuture();
+                                        })
+                                        .executes(ctx -> {
+                                            handlePlayerMakeupDeposit(ctx.getSource().getSender(), StringArgumentType.getString(ctx, "amount"));
+                                            return Command.SINGLE_SUCCESS;
+                                        })))
+                        .then(Commands.argument("date", StringArgumentType.word())
+                                .executes(ctx -> {
+                                    handlePlayerMakeupDate(ctx.getSource().getSender(), StringArgumentType.getString(ctx, "date"));
+                                    return Command.SINGLE_SUCCESS;
+                                })))
                 .then(Commands.literal("animation")
                         .executes(ctx -> {
                             handleAnimationCommand(ctx.getSource().getSender(), null);
@@ -229,6 +264,77 @@ public class ACheckInCommand {
                                             handleAdminMakeup(ctx.getSource().getSender(), StringArgumentType.getString(ctx, "player"));
                                             return Command.SINGLE_SUCCESS;
                                         })))
+                        .then(Commands.literal("makeupcard")
+                                .then(Commands.literal("give")
+                                        .then(Commands.argument("player", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
+                                                .then(Commands.argument("amount", IntegerArgumentType.integer(1, 10000))
+                                                        .executes(ctx -> {
+                                                            handleAdminMakeupCardGive(
+                                                                    ctx.getSource().getSender(),
+                                                                    StringArgumentType.getString(ctx, "player"),
+                                                                    IntegerArgumentType.getInteger(ctx, "amount"),
+                                                                    "auto"
+                                                            );
+                                                            return Command.SINGLE_SUCCESS;
+                                                        })
+                                                        .then(Commands.argument("type", StringArgumentType.word())
+                                                                .suggests((ctx, builder) -> suggestMakeupCardTypes(builder))
+                                                                .executes(ctx -> {
+                                                                    handleAdminMakeupCardGive(
+                                                                            ctx.getSource().getSender(),
+                                                                            StringArgumentType.getString(ctx, "player"),
+                                                                            IntegerArgumentType.getInteger(ctx, "amount"),
+                                                                            StringArgumentType.getString(ctx, "type")
+                                                                    );
+                                                                    return Command.SINGLE_SUCCESS;
+                                                                })))))
+                                .then(Commands.literal("remove")
+                                        .then(Commands.argument("player", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
+                                                .then(Commands.argument("amount", IntegerArgumentType.integer(1, 10000))
+                                                        .executes(ctx -> {
+                                                            handleAdminMakeupCardRemove(
+                                                                    ctx.getSource().getSender(),
+                                                                    StringArgumentType.getString(ctx, "player"),
+                                                                    IntegerArgumentType.getInteger(ctx, "amount"),
+                                                                    "auto"
+                                                            );
+                                                            return Command.SINGLE_SUCCESS;
+                                                        })
+                                                        .then(Commands.argument("type", StringArgumentType.word())
+                                                                .suggests((ctx, builder) -> suggestMakeupCardTypes(builder))
+                                                                .executes(ctx -> {
+                                                                    handleAdminMakeupCardRemove(
+                                                                            ctx.getSource().getSender(),
+                                                                            StringArgumentType.getString(ctx, "player"),
+                                                                            IntegerArgumentType.getInteger(ctx, "amount"),
+                                                                            StringArgumentType.getString(ctx, "type")
+                                                                    );
+                                                                    return Command.SINGLE_SUCCESS;
+                                                                })))))
+                                .then(Commands.literal("set")
+                                        .then(Commands.argument("player", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
+                                                .then(Commands.argument("amount", IntegerArgumentType.integer(0, 100000))
+                                                        .executes(ctx -> {
+                                                            handleAdminMakeupCardSet(
+                                                                    ctx.getSource().getSender(),
+                                                                    StringArgumentType.getString(ctx, "player"),
+                                                                    IntegerArgumentType.getInteger(ctx, "amount")
+                                                            );
+                                                            return Command.SINGLE_SUCCESS;
+                                                        }))))
+                                .then(Commands.literal("info")
+                                        .then(Commands.argument("player", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
+                                                .executes(ctx -> {
+                                                    handleAdminMakeupCardInfo(
+                                                            ctx.getSource().getSender(),
+                                                            StringArgumentType.getString(ctx, "player")
+                                                    );
+                                                    return Command.SINGLE_SUCCESS;
+                                                }))))
                         .then(Commands.literal("reset")
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .suggests((ctx, builder) -> suggestOnlinePlayers(builder))
@@ -683,5 +789,297 @@ public class ACheckInCommand {
                 mode == DrawAnimationMode.TRUE_RANDOM ? "pack.draw-mode-true-note" : "pack.draw-mode-pseudo-note",
                 Map.of()
         );
+    }
+
+    private CompletableFuture<Suggestions> suggestMakeupCardTypes(SuggestionsBuilder builder) {
+        String prefix = builder.getRemainingLowerCase();
+        for (String opt : new String[]{"auto", "system", "item"}) {
+            if (opt.startsWith(prefix)) {
+                builder.suggest(opt);
+            }
+        }
+        return builder.buildFuture();
+    }
+
+    private void handlePlayerMakeupDate(CommandSender sender, String rawDate) {
+        if (!(sender instanceof Player player)) {
+            messageManager.send(sender, "admin.console-player-only");
+            return;
+        }
+        LocalDate parsed;
+        try {
+            parsed = LocalDate.parse(rawDate.trim());
+        } catch (Exception e) {
+            messageManager.send(player, "makeup.invalid-date");
+            return;
+        }
+        checkInManager.attemptPlayerMakeup(player, parsed, null);
+    }
+
+    private void handlePlayerMakeupDeposit(CommandSender sender, String rawAmount) {
+        if (!(sender instanceof Player player)) {
+            messageManager.send(sender, "admin.console-player-only");
+            return;
+        }
+        if (!configManager.isMakeupEnabled()) {
+            messageManager.send(player, "makeup.disabled");
+            return;
+        }
+        if ("ITEM".equals(configManager.getMakeupStorageMode())) {
+            messageManager.send(player, "makeup.deposit-disabled-item-mode");
+            return;
+        }
+        if (makeupCardService == null) return;
+        int maxAmount;
+        if ("all".equalsIgnoreCase(rawAmount.trim())) {
+            maxAmount = Integer.MAX_VALUE;
+        } else {
+            try {
+                maxAmount = Integer.parseInt(rawAmount.trim());
+                if (maxAmount <= 0) {
+                    messageManager.send(player, "makeup.deposit-invalid-amount");
+                    return;
+                }
+            } catch (NumberFormatException e) {
+                messageManager.send(player, "makeup.deposit-invalid-amount");
+                return;
+            }
+        }
+        int invCount = makeupCardService.countInventoryCards(player);
+        if (invCount <= 0) {
+            messageManager.send(player, "makeup.deposit-none");
+            return;
+        }
+        makeupCardService.depositInventoryCards(player, maxAmount).whenComplete((deposited, ex) -> {
+            if (!plugin.isEnabled()) return;
+            player.getScheduler().run(plugin, t -> {
+                if (!player.isOnline()) return;
+                if (ex != null || deposited == null || deposited <= 0) {
+                    messageManager.send(player, "shop.db-error");
+                    return;
+                }
+                databaseManager.loadPlayer(player.getUniqueId(), player.getName()).thenAccept(data -> {
+                    int bal = data != null ? data.makeupCards() : deposited;
+                    player.getScheduler().run(plugin, t2 -> {
+                        if (player.isOnline()) {
+                            messageManager.send(player, "makeup.deposit-success", Map.of(
+                                    "%amount%", String.valueOf(deposited),
+                                    "%balance%", String.valueOf(bal)
+                            ));
+                        }
+                    }, null);
+                });
+            }, null);
+        });
+    }
+
+    private MakeupCardService.DeliveryMode parseDeliveryMode(String rawType) {
+        if (rawType == null) return MakeupCardService.DeliveryMode.AUTO;
+        return switch (rawType.trim().toLowerCase(Locale.ROOT)) {
+            case "system" -> MakeupCardService.DeliveryMode.SYSTEM;
+            case "item" -> MakeupCardService.DeliveryMode.ITEM;
+            default -> MakeupCardService.DeliveryMode.AUTO;
+        };
+    }
+
+    private void handleAdminMakeupCardGive(CommandSender sender, String targetName, int amount, String rawType) {
+        if (makeupCardService == null) return;
+        MakeupCardService.DeliveryMode mode = parseDeliveryMode(rawType);
+        Player target = Bukkit.getPlayerExact(targetName);
+        if (target != null) {
+            makeupCardService.giveMakeupCards(target, amount, mode).whenComplete((toSystem, ex) -> {
+                if (!plugin.isEnabled()) return;
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    if (ex != null) {
+                        messageManager.send(sender, "shop.db-error");
+                        return;
+                    }
+                    String typeLabel = messageManager.getPlain(
+                            Boolean.TRUE.equals(toSystem) ? "makeup.type-system" : "makeup.type-item", Map.of()
+                    );
+                    messageManager.send(sender, "admin.makeupcard-give", Map.of(
+                            "%player%", target.getName(),
+                            "%amount%", String.valueOf(amount),
+                            "%type%", typeLabel
+                    ));
+                    if (target.isOnline()) {
+                        messageManager.send(target, "makeup.received", Map.of(
+                                "%amount%", String.valueOf(amount),
+                                "%type%", typeLabel
+                        ));
+                    }
+                });
+            });
+            return;
+        }
+        if (mode == MakeupCardService.DeliveryMode.ITEM) {
+            messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName));
+            return;
+        }
+        databaseManager.loadPlayerByName(targetName).whenComplete((opt, ex) -> {
+            if (!plugin.isEnabled()) return;
+            Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                if (ex != null || opt == null || opt.isEmpty()) {
+                    messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName));
+                    return;
+                }
+                PlayerCheckInData data = opt.get();
+                makeupCardService.adjustSystemCards(data.uuid(), data.playerName(), amount).whenComplete((newBal, adjEx) -> {
+                    if (!plugin.isEnabled()) return;
+                    Bukkit.getGlobalRegionScheduler().run(plugin, t2 -> {
+                        if (adjEx != null) {
+                            messageManager.send(sender, "shop.db-error");
+                            return;
+                        }
+                        messageManager.send(sender, "admin.makeupcard-give", Map.of(
+                                "%player%", data.playerName(),
+                                "%amount%", String.valueOf(amount),
+                                "%type%", messageManager.getPlain("makeup.type-system", Map.of())
+                        ));
+                    });
+                });
+            });
+        });
+    }
+
+    private void handleAdminMakeupCardRemove(CommandSender sender, String targetName, int amount, String rawType) {
+        if (makeupCardService == null) return;
+        MakeupCardService.DeliveryMode mode = parseDeliveryMode(rawType);
+        Player target = Bukkit.getPlayerExact(targetName);
+        if (target != null && mode == MakeupCardService.DeliveryMode.ITEM) {
+            int removed = makeupCardService.removeInventoryCards(target, amount);
+            messageManager.send(sender, "admin.makeupcard-remove", Map.of(
+                    "%player%", target.getName(),
+                    "%amount%", String.valueOf(removed),
+                    "%type%", messageManager.getPlain("makeup.type-item", Map.of())
+            ));
+            return;
+        }
+        if (target != null) {
+            makeupCardService.adjustSystemCards(target.getUniqueId(), target.getName(), -amount).whenComplete((newBal, ex) -> {
+                if (!plugin.isEnabled()) return;
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    if (ex != null) {
+                        messageManager.send(sender, "shop.db-error");
+                        return;
+                    }
+                    messageManager.send(sender, "admin.makeupcard-remove", Map.of(
+                            "%player%", target.getName(),
+                            "%amount%", String.valueOf(amount),
+                            "%type%", messageManager.getPlain("makeup.type-system", Map.of())
+                    ));
+                });
+            });
+            return;
+        }
+        if (mode == MakeupCardService.DeliveryMode.ITEM) {
+            messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName));
+            return;
+        }
+        databaseManager.loadPlayerByName(targetName).whenComplete((opt, ex) -> {
+            if (!plugin.isEnabled()) return;
+            Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                if (ex != null || opt == null || opt.isEmpty()) {
+                    messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName));
+                    return;
+                }
+                PlayerCheckInData data = opt.get();
+                makeupCardService.adjustSystemCards(data.uuid(), data.playerName(), -amount).whenComplete((newBal, adjEx) -> {
+                    if (!plugin.isEnabled()) return;
+                    Bukkit.getGlobalRegionScheduler().run(plugin, t2 -> {
+                        if (adjEx != null) {
+                            messageManager.send(sender, "shop.db-error");
+                            return;
+                        }
+                        messageManager.send(sender, "admin.makeupcard-remove", Map.of(
+                                "%player%", data.playerName(),
+                                "%amount%", String.valueOf(amount),
+                                "%type%", messageManager.getPlain("makeup.type-system", Map.of())
+                        ));
+                    });
+                });
+            });
+        });
+    }
+
+    private void handleAdminMakeupCardSet(CommandSender sender, String targetName, int amount) {
+        if (makeupCardService == null) return;
+        Player target = Bukkit.getPlayerExact(targetName);
+        if (target != null) {
+            makeupCardService.setSystemCards(target.getUniqueId(), target.getName(), amount).whenComplete((newBal, ex) -> {
+                if (!plugin.isEnabled()) return;
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    if (ex != null) {
+                        messageManager.send(sender, "shop.db-error");
+                        return;
+                    }
+                    messageManager.send(sender, "admin.makeupcard-set", Map.of(
+                            "%player%", target.getName(),
+                            "%amount%", String.valueOf(newBal)
+                    ));
+                });
+            });
+            return;
+        }
+        databaseManager.loadPlayerByName(targetName).whenComplete((opt, ex) -> {
+            if (!plugin.isEnabled()) return;
+            Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                if (ex != null || opt == null || opt.isEmpty()) {
+                    messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName));
+                    return;
+                }
+                PlayerCheckInData data = opt.get();
+                makeupCardService.setSystemCards(data.uuid(), data.playerName(), amount).whenComplete((newBal, setEx) -> {
+                    if (!plugin.isEnabled()) return;
+                    Bukkit.getGlobalRegionScheduler().run(plugin, t2 -> {
+                        if (setEx != null) {
+                            messageManager.send(sender, "shop.db-error");
+                            return;
+                        }
+                        messageManager.send(sender, "admin.makeupcard-set", Map.of(
+                                "%player%", data.playerName(),
+                                "%amount%", String.valueOf(newBal)
+                        ));
+                    });
+                });
+            });
+        });
+    }
+
+    private void handleAdminMakeupCardInfo(CommandSender sender, String targetName) {
+        if (makeupCardService == null) return;
+        Player target = Bukkit.getPlayerExact(targetName);
+        if (target != null) {
+            databaseManager.loadPlayer(target.getUniqueId(), target.getName()).whenComplete((data, ex) -> {
+                if (!plugin.isEnabled()) return;
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    int sys = data != null ? data.makeupCards() : 0;
+                    int inv = target.isOnline() ? makeupCardService.countInventoryCards(target) : 0;
+                    messageManager.send(sender, "admin.makeupcard-info", Map.of(
+                            "%player%", target.getName(),
+                            "%system%", String.valueOf(sys),
+                            "%item%", String.valueOf(inv),
+                            "%total%", String.valueOf(sys + inv)
+                    ));
+                });
+            });
+            return;
+        }
+        databaseManager.loadPlayerByName(targetName).whenComplete((opt, ex) -> {
+            if (!plugin.isEnabled()) return;
+            Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                if (ex != null || opt == null || opt.isEmpty()) {
+                    messageManager.send(sender, "admin.player-not-found", Map.of("%player%", targetName));
+                    return;
+                }
+                PlayerCheckInData data = opt.get();
+                messageManager.send(sender, "admin.makeupcard-info", Map.of(
+                        "%player%", data.playerName(),
+                        "%system%", String.valueOf(data.makeupCards()),
+                        "%item%", "0",
+                        "%total%", String.valueOf(data.makeupCards())
+                ));
+            });
+        });
     }
 }

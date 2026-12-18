@@ -2,6 +2,7 @@ package dev.avery.acheckin;
 
 import dev.avery.acheckin.checkin.CheckInManager;
 import dev.avery.acheckin.checkin.HolidayManager;
+import dev.avery.acheckin.checkin.MakeupCardService;
 import dev.avery.acheckin.checkin.RewardManager;
 import dev.avery.acheckin.command.ACheckInCommand;
 import dev.avery.acheckin.config.ConfigManager;
@@ -59,8 +60,13 @@ public class ACheckInPlugin extends JavaPlugin {
         );
         packManager.setDrawAnimationMenu(drawAnimationMenu);
         HolidayManager holidayManager = new HolidayManager(this, configManager);
+        MakeupCardService makeupCardService = new MakeupCardService(this, configManager, databaseManager);
+        packManager.setMakeupCardService(makeupCardService);
         RewardManager rewardManager = new RewardManager(this, configManager, messageManager, packManager, databaseManager, holidayManager);
+        rewardManager.setMakeupCardService(makeupCardService);
         CheckInManager checkInManager = new CheckInManager(this, configManager, messageManager, databaseManager, rewardManager, webhookService);
+        checkInManager.setMakeupCardService(makeupCardService);
+        makeupCardService.setCacheUpdater(checkInManager::updateCache);
         updater = new GitHubUpdater(this, configManager);
 
         ChatPromptManager promptManager = new ChatPromptManager(this, messageManager);
@@ -74,12 +80,16 @@ public class ACheckInPlugin extends JavaPlugin {
         CheckInCalendarMenu calendarMenu = new CheckInCalendarMenu(
                 this, configManager, messageManager, databaseManager, checkInManager, holidayManager, packManager, packShopMenu
         );
+        calendarMenu.setMakeupCardService(makeupCardService);
+
+        PlayerListener playerListener = new PlayerListener(
+                this, configManager, messageManager, databaseManager, checkInManager, packManager, holidayManager, updater
+        );
+        playerListener.setMakeupCardService(makeupCardService);
+        playerListener.setCalendarOpener(calendarMenu::open);
 
         var pm = getServer().getPluginManager();
-        pm.registerEvents(
-                new PlayerListener(this, configManager, messageManager, databaseManager, checkInManager, packManager, holidayManager, updater),
-                this
-        );
+        pm.registerEvents(playerListener, this);
         pm.registerEvents(promptManager, this);
         pm.registerEvents(new AdminGuiListener(adminPanel), this);
         pm.registerEvents(packShopMenu, this);
@@ -90,13 +100,14 @@ public class ACheckInPlugin extends JavaPlugin {
                 this, configManager, messageManager, databaseManager, checkInManager,
                 packManager, updater, holidayManager, economyService, adminPanel, packShopMenu, drawAnimationMenu
         );
+        command.setMakeupCardService(makeupCardService);
         command.setCalendarOpener(calendarMenu::open);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, commands ->
                 commands.registrar().register(command.build().build(), "Daily check-in main command", List.of("checkin"))
         );
 
         if (pm.isPluginEnabled("PlaceholderAPI")) {
-            registerPlaceholderExpansion(checkInManager, packManager);
+            registerPlaceholderExpansion(checkInManager, packManager, makeupCardService);
         }
 
         if (pm.getPlugin("ashop") == null && configManager.isAshopMissingNotifyEnabled()) {
@@ -116,8 +127,9 @@ public class ACheckInPlugin extends JavaPlugin {
         packShopMenu.open(player, 0, onReturn);
     }
 
-    private void registerPlaceholderExpansion(CheckInManager checkInManager, PackManager packManager) {
-        new ACheckInPlaceholderExpansion(this, checkInManager, packManager).register();
+    private void registerPlaceholderExpansion(CheckInManager checkInManager, PackManager packManager,
+                                              MakeupCardService makeupCardService) {
+        new ACheckInPlaceholderExpansion(this, checkInManager, packManager, makeupCardService).register();
         getLogger().info("PlaceholderAPI detected; registered %acheckin_*% placeholders.");
     }
 

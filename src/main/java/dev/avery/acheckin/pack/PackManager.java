@@ -2,6 +2,7 @@ package dev.avery.acheckin.pack;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
+import dev.avery.acheckin.checkin.MakeupCardService;
 import dev.avery.acheckin.config.ConfigManager;
 import dev.avery.acheckin.economy.CurrencyType;
 import dev.avery.acheckin.i18n.MessageManager;
@@ -56,6 +57,11 @@ public class PackManager {
 
     private final Map<String, RandomPack> packs = new LinkedHashMap<>();
     private PackDrawAnimationMenu drawAnimationMenu;
+    private MakeupCardService makeupCardService;
+
+    public void setMakeupCardService(MakeupCardService makeupCardService) {
+        this.makeupCardService = makeupCardService;
+    }
 
     public PackManager(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager, DiscordWebhookService webhookService) {
         this.plugin = plugin;
@@ -167,7 +173,8 @@ public class PackManager {
                             ? eSec.getStringList("lore")
                             : (hasRestored ? extractLoreStrings(restored) : List.of());
                     List<String> cmds = eSec.getStringList("commands");
-                    entries.add(new PackEntry(entryId, weight, mat, amount, name, lore, cmds, itemBase64));
+                    int makeupCards = Math.max(0, eSec.getInt("makeup-cards", 0));
+                    entries.add(new PackEntry(entryId, weight, mat, amount, name, lore, cmds, itemBase64, makeupCards));
                     if (weight > 0.0) {
                         totalWeight += weight;
                     }
@@ -349,6 +356,9 @@ public class PackManager {
             if (normalized.commands() != null && !normalized.commands().isEmpty()) {
                 cfg.set(eBase + ".commands", normalized.commands());
             }
+            if (normalized.makeupCards() > 0) {
+                cfg.set(eBase + ".makeup-cards", normalized.makeupCards());
+            }
             if (Double.isFinite(normalized.weight()) && normalized.weight() > 0.0) {
                 totalWeight += normalized.weight();
             }
@@ -365,14 +375,15 @@ public class PackManager {
 
     private PackEntry normalizeEntryForSave(PackEntry entry, RandomPack previousPack) {
         double safeWeight = (Double.isFinite(entry.weight()) && entry.weight() > 0.0) ? entry.weight() : 0.0;
+        int safeMakeupCards = Math.max(0, entry.makeupCards());
         if (entry.serializedItem() == null || entry.serializedItem().isBlank()) {
             return new PackEntry(entry.id(), safeWeight, entry.material(), entry.amount(),
-                    entry.displayName(), entry.lore(), entry.commands(), "");
+                    entry.displayName(), entry.lore(), entry.commands(), "", safeMakeupCards);
         }
         ItemStack restored = ItemSerializer.fromBase64(entry.serializedItem());
         if (restored == null || restored.getType().isAir()) {
             return new PackEntry(entry.id(), safeWeight, entry.material(), entry.amount(),
-                    entry.displayName(), entry.lore(), entry.commands(), entry.serializedItem());
+                    entry.displayName(), entry.lore(), entry.commands(), entry.serializedItem(), safeMakeupCards);
         }
 
         List<String> restoredLore = extractLoreStrings(restored);
@@ -412,7 +423,7 @@ public class PackManager {
 
         return new PackEntry(
                 entry.id(), safeWeight, restored.getType(), entry.amount(),
-                ItemSerializer.getDisplayName(restored), effectiveLore, entry.commands(), updatedBase64
+                ItemSerializer.getDisplayName(restored), effectiveLore, entry.commands(), updatedBase64, safeMakeupCards
         );
     }
 
@@ -741,6 +752,9 @@ public class PackManager {
      * 發放單一禮包項目給玩家（無指令則給物品，有指令則以控制台執行）。
      */
     private void grantEntry(Player player, PackEntry entry, int streak, int totalDays) {
+        if (entry.makeupCards() > 0 && makeupCardService != null) {
+            makeupCardService.giveMakeupCards(player, entry.makeupCards(), MakeupCardService.DeliveryMode.AUTO);
+        }
         if (entry.commands().isEmpty()) {
             giveItemSafe(player, entry.buildItemStack(miniMessage));
             return;

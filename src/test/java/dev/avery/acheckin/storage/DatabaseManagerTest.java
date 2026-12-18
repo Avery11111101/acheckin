@@ -14,6 +14,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.time.LocalDate;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -218,5 +220,33 @@ class DatabaseManagerTest {
 
         db.setPlayerDrawAnimationMode(uuid, null).join();
         assertEquals(Optional.empty(), db.getPlayerDrawAnimationMode(uuid).join());
+    }
+
+    @Test
+    void makeupCardsAndCheckInHistoryPersistAndResetProperly() {
+        UUID uuid = UUID.randomUUID();
+        assertEquals(3, db.adjustMakeupCards(uuid, "Avery", 3).join());
+        assertEquals(1, db.adjustMakeupCards(uuid, "Avery", -2).join());
+        assertEquals(0, db.adjustMakeupCards(uuid, "Avery", -10).join());
+        assertEquals(7, db.setMakeupCards(uuid, "Avery", 7).join());
+        assertEquals(7, db.loadPlayer(uuid, "Avery").join().makeupCards());
+
+        LocalDate d1 = LocalDate.of(2026, 12, 10);
+        LocalDate d2 = LocalDate.of(2026, 12, 11);
+        assertTrue(db.recordCheckInHistory(uuid, d1, false).join());
+        assertFalse(db.recordCheckInHistory(uuid, d1, true).join()); // INSERT OR IGNORE
+        assertTrue(db.recordCheckInHistory(uuid, d2, true).join());
+
+        Map<LocalDate, Boolean> history = db.loadCheckInHistory(uuid).join();
+        assertEquals(2, history.size());
+        assertEquals(Boolean.FALSE, history.get(d1));
+        assertEquals(Boolean.TRUE, history.get(d2));
+
+        db.deleteCheckInHistoryDate(uuid, d2).join();
+        assertEquals(1, db.loadCheckInHistory(uuid).join().size());
+
+        db.resetPlayer(uuid).join();
+        assertTrue(db.loadCheckInHistory(uuid).join().isEmpty());
+        assertEquals(0, db.loadPlayer(uuid, "Avery").join().makeupCards());
     }
 }

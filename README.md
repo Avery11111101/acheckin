@@ -15,9 +15,11 @@
   - `COOLDOWN_24H`：依玩家上次簽到時間計算冷卻與連續簽到寬限期（`grace-hours` 設為 `0` 時仍具 5 分鐘安全緩衝）。
   - 支援登入未簽到聊天點擊提醒與**全幅 Title 提醒**（`check-in.join-notify.title`），以及連續／累積簽到里程碑獎勵。
   - 若玩家於簽到或節日領獎非同步存檔期間斷線，會自動安全回滾紀錄，確保下次登入仍可重新收到提醒與領獎。
-- **玩家簽到進度／日曆 GUI**：
-  - 透過 `/acheckin calendar` 或 `/acheckin menu` 開啟當月（UTC）簽到日曆介面，直覺檢視本月已簽到、未簽到與節日標記日期。
-  - 介面內整合今日一鍵簽到、連續／累積天數統計、下一個里程碑獎勵預覽、今日進行中節日活動，以及禮包商店快速入口。
+- **玩家簽到進度／日曆 GUI 與補簽卡機制**：
+  - 透過 `/acheckin calendar` 或 `/acheckin menu` 開啟當月（UTC）簽到日曆介面，直覺檢視本月已簽到、已補簽、漏簽與節日標記日期。
+  - 支援**補簽卡機制**（可修復連續簽到中斷並選擇指定漏簽日期補簽）：支援 `BOTH`（預設並行：系統額度與實體卡片並存，實體卡可交易轉售，右鍵開日曆、Shift+右鍵存入系統）、`SYSTEM`（獲得自動轉入系統額度）與 `ITEM`（純實體物品）三種模式。
+  - 支援依相鄰連續補簽天數遞增消耗的**漸進消耗公式**（預設 `1 + {consecutive_makeup}`，單天 1 張、連續第 2 天 2 張、第 3 天 3 張，可於設定或 Admin GUI 自訂），並可設定補簽是否發放獎勵、最大可補簽天數，以及在獎勵／禮包中直接附贈補簽卡。
+  - 介面內整合今日一鍵簽到、點擊漏簽日直接補簽、連續／累積天數與補簽卡餘額統計、下一個里程碑獎勵預覽、今日進行中節日活動，以及禮包商店快速入口。
 - **節日特殊簽到**：
   - 透過 `holidays.yml` 設定特定日期區間（支援跨年如 `12-25 ~ 01-02`）的節日活動，簽到時自動疊加節日專屬獎勵（支援全活動限領一次或每日領取）。
   - 管理員於遊戲內設定或啟用今日進行中的節日／簽到功能後，可自動或手動推播全幅 Title 提醒尚未簽到的線上玩家。
@@ -33,7 +35,7 @@
 - **與 `ashop` 跨插件整合**：
   - 支援與全物品商店插件 `ashop` 無縫連動，從 `ashop` 主面板直接開啟禮包商店並一鍵返回系統商店。
 - **PlaceholderAPI 佔位符整合**：
-  - 軟依賴整合 **PlaceholderAPI**，提供 `%acheckin_streak%`、`%acheckin_total_days%`、`%acheckin_checked_in_today%`、`%acheckin_can_checkin%`、`%acheckin_remaining_time%` 與 `%acheckin_pack_daily_limit_<packId>%` 供其他插件使用。
+  - 軟依賴整合 **PlaceholderAPI**，提供 `%acheckin_streak%`、`%acheckin_total_days%`、`%acheckin_makeup_cards%`、`%acheckin_makeup_cards_total%`、`%acheckin_checked_in_today%`、`%acheckin_can_checkin%`、`%acheckin_remaining_time%` 與 `%acheckin_pack_daily_limit_<packId>%` 供其他插件使用。
 - **遊戲內雙語管理員 GUI 編輯器**：
   - 無需手動修改 YAML，透過 `/acheckin admin edit` 即可在遊戲內直接編輯全部 `config.yml` 系統設定、禮包內容／發放模式／權重／數量／Lore／指令／排序／外觀、每日與里程碑獎勵，以及節日活動。
   - 完整支援 `zh_TW` 與 `en_US` 雙語動態切換與聊天室輸入驗證重試（60 秒逾時自動退回面板）。
@@ -87,7 +89,9 @@
 | :--- | :--- | :--- | :--- |
 | `/acheckin` | `/checkin` | 執行每日簽到並領取獎勵 | `acheckin.use`（預設所有玩家） |
 | `/acheckin status` | - | 查看目前連續簽到天數、累積天數與冷卻狀態 | `acheckin.use` |
-| `/acheckin calendar` | `/acheckin menu` | 開啟當月（UTC）簽到日曆與進度總覽 GUI | `acheckin.use` |
+| `/acheckin calendar` | `/acheckin menu` | 開啟當月（UTC）簽到日曆與進度總覽 GUI（可點擊漏簽日期補簽） | `acheckin.use` |
+| `/acheckin makeup [yyyy-MM-dd]` | - | 不帶日期開啟日曆補簽；帶日期則直接消耗補簽卡補簽指定過去日期 | `acheckin.use` |
+| `/acheckin makeup deposit [數量\|all]` | - | 將背包內的實體補簽卡存入系統額度 | `acheckin.use` |
 | `/acheckin shop` | - | 開啟禮包商店 GUI 購買禮包 | `acheckin.shop`（預設所有玩家） |
 | `/acheckin preview <禮包ID>` | - | 預覽指定禮包的內容物與抽取機率 | `acheckin.preview`（預設所有玩家） |
 | `/acheckin animation [pseudo\|true\|default]` | - | 查看或切換個人抽獎動畫模式（僅結果隨機俄羅斯轉盤／跳動真隨機／跟隨全域預設） | `acheckin.use` |
@@ -101,6 +105,7 @@
 | `/acheckin admin edit`（別名 `gui`） | 開啟遊戲內雙語管理員箱子編輯介面（全域設定、禮包、獎勵、節日） |
 | `/acheckin admin reload` | 重新載入 `config.yml`、`rewards.yml`、`packs.yml`、`holidays.yml` 與 `lang/*.yml` |
 | `/acheckin admin makeup <玩家>` | 為指定玩家進行補簽（支援線上與資料庫內離線玩家） |
+| `/acheckin admin makeupcard <give\|remove\|set\|info> <玩家> [數量] [auto\|system\|item]` | 給予、移除、設定或查詢玩家的補簽卡（支援系統額度與實體卡片） |
 | `/acheckin admin reset <玩家>` | 清除指定玩家的完整簽到紀錄（支援線上與離線玩家） |
 | `/acheckin admin resetcooldown <玩家>` | 重置指定玩家的簽到冷卻時間（保留連續與累積天數，支援離線玩家） |
 | `/acheckin admin givebox <玩家> <禮包ID> [數量]` | 發放實體禮物盒給指定線上玩家 |

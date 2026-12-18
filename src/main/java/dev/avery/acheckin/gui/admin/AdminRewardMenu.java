@@ -153,6 +153,11 @@ public class AdminRewardMenu {
         inv.setItem(50, buildBoundButton(mm, Material.CHEST, "admin-gui.bind-boxes-name",
                 "admin-gui.bind-boxes-lore", boundBoxes));
 
+        int makeupCards = Math.max(0, cfg.getInt(sectionPath + ".makeup-cards", 0));
+        inv.setItem(51, GuiUtils.langButton(mm, Material.FILLED_MAP,
+                "admin-gui.reward-makeup-cards-name", Map.of("%amount%", String.valueOf(makeupCards)),
+                "admin-gui.reward-makeup-cards-lore", Map.of("%amount%", String.valueOf(makeupCards))));
+
         int cmdsCount = cfg.getStringList(sectionPath + ".commands").size();
         inv.setItem(52, GuiUtils.langButton(mm, Material.COMMAND_BLOCK,
                 "admin-gui.edit-commands-name", Map.of("%count%", String.valueOf(cmdsCount)),
@@ -257,6 +262,30 @@ public class AdminRewardMenu {
             coordinator.openSelector(player, "reward:" + path, "packs", 0, returnListPage);
         } else if (rawSlot == 50) {
             coordinator.openSelector(player, "reward:" + path, "gift-boxes", 0, returnListPage);
+        } else if (rawSlot == 51) {
+            if (click == ClickType.SHIFT_LEFT) {
+                coordinator.getPromptManager().promptValidated(player, mm.getPlain("admin-gui.prompt-makeup-cards", Map.of()), input -> {
+                    int val;
+                    try {
+                        val = Integer.parseInt(input.trim());
+                    } catch (NumberFormatException e) {
+                        return mm.getPlain("admin-gui.err-invalid-number", Map.of());
+                    }
+                    if (val < 0 || val > 1000) {
+                        return mm.getPlain("admin-gui.err-invalid-int-range", Map.of("%min%", "0", "%max%", "1000"));
+                    }
+                    cfg.set(path + ".makeup-cards", val > 0 ? val : null);
+                    coordinator.getConfigManager().saveRewardsConfig();
+                    openEdit(player, path, returnListPage);
+                    return null;
+                }, () -> openEdit(player, path, returnListPage));
+            } else {
+                int cur = Math.max(0, cfg.getInt(path + ".makeup-cards", 0));
+                int next = Math.clamp(cur + (click.isLeftClick() ? 1 : -1), 0, 1000);
+                cfg.set(path + ".makeup-cards", next > 0 ? next : null);
+                coordinator.getConfigManager().saveRewardsConfig();
+                openEdit(player, path, returnListPage);
+            }
         } else if (rawSlot == 52) {
             coordinator.openCommandList(player, "reward:" + path, 0, returnListPage);
         } else if (rawSlot == 53 && !"daily".equals(path)) {

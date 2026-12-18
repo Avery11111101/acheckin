@@ -55,12 +55,20 @@ public final class LimitFormulaEvaluator {
      * 直接代入 streak 與 totalDays 計算公式結果（向下取整，最小為 0）。
      */
     public static int evaluate(String formula, int streak, int totalDays) {
+        return evaluate(formula, streak, totalDays, 0);
+    }
+
+    /**
+     * 代入 streak、totalDays 與 consecutiveMakeup 計算公式結果（向下取整，最小為 0）。
+     */
+    public static int evaluate(String formula, int streak, int totalDays, int consecutiveMakeup) {
         if (formula == null || formula.isBlank()) {
             return 0;
         }
         String replaced = formula.trim()
                 .replace("{streak}", String.valueOf(streak))
-                .replace("{total_days}", String.valueOf(totalDays));
+                .replace("{total_days}", String.valueOf(totalDays))
+                .replace("{consecutive_makeup}", String.valueOf(Math.max(0, consecutiveMakeup)));
         double val = new Parser(replaced).parse();
         if (!Double.isFinite(val)) {
             return 0;
@@ -69,7 +77,7 @@ public final class LimitFormulaEvaluator {
     }
 
     /**
-     * 驗證公式字串語法是否合法（測試代入 streak=1, total_days=1 確認可完整解析且不為 NaN/Infinity）。
+     * 驗證公式字串語法是否合法（測試代入 streak=1, total_days=1, consecutive_makeup=1 確認可完整解析且不為 NaN/Infinity）。
      */
     public static boolean isValidFormula(String formula) {
         if (formula == null || formula.isBlank()) return false;
@@ -82,7 +90,8 @@ public final class LimitFormulaEvaluator {
         try {
             String replaced = trimmed
                     .replace("{streak}", "1")
-                    .replace("{total_days}", "1");
+                    .replace("{total_days}", "1")
+                    .replace("{consecutive_makeup}", "1");
             double val = new Parser(replaced).parse();
             return Double.isFinite(val);
         } catch (IllegalArgumentException e) {

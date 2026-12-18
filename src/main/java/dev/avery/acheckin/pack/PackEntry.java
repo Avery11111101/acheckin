@@ -21,8 +21,21 @@ public record PackEntry(
         String displayName,
         List<String> lore,
         List<String> commands,
-        String serializedItem
+        String serializedItem,
+        int makeupCards
 ) {
+    public PackEntry(
+            String id,
+            double weight,
+            Material material,
+            int amount,
+            String displayName,
+            List<String> lore,
+            List<String> commands,
+            String serializedItem
+    ) {
+        this(id, weight, material, amount, displayName, lore, commands, serializedItem, 0);
+    }
     /**
      * 建構實際發放或預覽用的 ItemStack（優先從 serializedItem 無損還原所有 NBT / DataComponents）。
      */

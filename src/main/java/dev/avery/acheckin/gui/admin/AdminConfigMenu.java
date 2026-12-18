@@ -5,6 +5,7 @@ import dev.avery.acheckin.gui.ChatPromptManager;
 import dev.avery.acheckin.gui.GuiUtils;
 import dev.avery.acheckin.i18n.MessageManager;
 import dev.avery.acheckin.pack.DrawAnimationMode;
+import dev.avery.acheckin.pack.LimitFormulaEvaluator;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -150,6 +151,29 @@ public class AdminConfigMenu {
                 "admin-gui.cfg-draw-anim-name", Map.of(),
                 "admin-gui.cfg-draw-anim-lore", Map.of("%value%", mm.getPlain(animLabelKey, Map.of()))));
 
+        // 補簽卡機制全域設定（槽位 39~43）
+        inv.setItem(39, toggleButton(mm, "admin-gui.cfg-makeup-enabled",
+                cfg.getBoolean("makeup.enabled", true)));
+
+        String makeupStorageMode = coordinator.getConfigManager().getMakeupStorageMode();
+        inv.setItem(40, GuiUtils.langButton(mm, Material.CHEST_MINECART,
+                "admin-gui.cfg-makeup-storage-name", Map.of(),
+                "admin-gui.cfg-makeup-storage-lore", Map.of("%value%", makeupStorageMode)));
+
+        inv.setItem(41, toggleButton(mm, "admin-gui.cfg-makeup-rewards",
+                cfg.getBoolean("makeup.grant-rewards", true)));
+
+        int maxMakeupDays = coordinator.getConfigManager().getMaxMakeupDays();
+        String maxDaysText = maxMakeupDays <= 0
+                ? mm.getPlain("admin-gui.unit-unlimited", Map.of())
+                : mm.getPlain("admin-gui.unit-days", Map.of("%value%", String.valueOf(maxMakeupDays)));
+        inv.setItem(42, numericButton(mm, Material.CLOCK, "admin-gui.cfg-makeup-max-days-name", maxDaysText));
+
+        String costFormula = coordinator.getConfigManager().getMakeupCostFormula();
+        inv.setItem(43, GuiUtils.langButton(mm, Material.PAPER,
+                "admin-gui.cfg-makeup-formula-name", Map.of(),
+                "admin-gui.cfg-makeup-formula-lore", Map.of("%value%", costFormula)));
+
         GuiUtils.fillRow(inv, 45, Material.GRAY_STAINED_GLASS_PANE);
         inv.setItem(45, GuiUtils.button(Material.OAK_DOOR, mm.get("admin-gui.back-main"), List.of()));
         player.openInventory(inv);
@@ -272,6 +296,28 @@ public class AdminConfigMenu {
                 cfg.set("pack-draw.default-animation-mode", current.toggle().name());
                 saveAndRefresh(player, false, false);
             }
+            case 39 -> togglePath(player, "makeup.enabled", true, false, false);
+            case 40 -> {
+                String cur = coordinator.getConfigManager().getMakeupStorageMode();
+                String next = switch (cur) {
+                    case "BOTH" -> "SYSTEM";
+                    case "SYSTEM" -> "ITEM";
+                    default -> "BOTH";
+                };
+                cfg.set("makeup.storage-mode", next);
+                saveAndRefresh(player, false, false);
+            }
+            case 41 -> togglePath(player, "makeup.grant-rewards", true, false, false);
+            case 42 -> adjustLong(player, "makeup.max-makeup-days", 0L, 0L, 3650L, 1L, click,
+                    mm.getPlain("admin-gui.prompt-makeup-max-days", Map.of()), false);
+            case 43 -> promptValidated(player, mm.getPlain("admin-gui.prompt-makeup-formula", Map.of()), input -> {
+                String trimmed = input.trim();
+                if (!LimitFormulaEvaluator.isValidFormula(trimmed)) {
+                    return mm.getPlain("admin-gui.err-invalid-formula", Map.of());
+                }
+                cfg.set("makeup.cost-formula", trimmed);
+                return null;
+            }, false);
         }
     }
 

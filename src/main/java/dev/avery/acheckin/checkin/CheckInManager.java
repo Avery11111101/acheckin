@@ -17,6 +17,8 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -31,8 +33,13 @@ public class CheckInManager {
     private final DatabaseManager databaseManager;
     private final RewardManager rewardManager;
     private final DiscordWebhookService webhookService;
+    private MakeupCardService makeupCardService;
     private final Set<UUID> inFlightPlayers = ConcurrentHashMap.newKeySet();
     private final Map<UUID, PlayerCheckInData> cachedPlayerData = new ConcurrentHashMap<>();
+
+    public void setMakeupCardService(MakeupCardService makeupCardService) {
+        this.makeupCardService = makeupCardService;
+    }
 
     public CheckInManager(JavaPlugin plugin, ConfigManager configManager, MessageManager messageManager,
                           DatabaseManager databaseManager, RewardManager rewardManager, DiscordWebhookService webhookService) {
@@ -171,9 +178,12 @@ public class CheckInManager {
 
                 int nextStreak = computeNextStreak(data, checkNow);
                 int nextTotal = data.totalDays() + 1;
-                PlayerCheckInData updated = new PlayerCheckInData(uuid, name, nextStreak, nextTotal, checkNow);
+                PlayerCheckInData updated = new PlayerCheckInData(uuid, name, nextStreak, nextTotal, checkNow, data.makeupCards());
+                LocalDate checkInDate = Instant.ofEpochMilli(checkNow).atZone(ZoneOffset.UTC).toLocalDate();
 
-                databaseManager.savePlayer(updated).whenComplete((ignored, saveEx) -> {
+                databaseManager.savePlayer(updated)
+                        .thenCompose(v -> databaseManager.recordCheckInHistory(uuid, checkInDate, false))
+                        .whenComplete((ignored, saveEx) -> {
                     if (saveEx != null) {
                         inFlightPlayers.remove(uuid);
                         plugin.getLogger().severe("Aborted check-in reward grant due to database save failure for " + uuid + ": " + saveEx.getMessage());
@@ -319,7 +329,7 @@ public class CheckInManager {
         if (!canCheckIn(data, nowMillis)) {
             int nextStreak = Math.max(1, data.streak() + 1);
             long preservedEpoch = data.lastCheckInEpoch() > 0 ? data.lastCheckInEpoch() : nowMillis;
-            return new PlayerCheckInData(data.uuid(), targetName, nextStreak, nextTotal, preservedEpoch);
+            return new PlayerCheckInData(data.uuid(), targetName, nextStreak, nextTotal, preservedEpoch, data.makeupCards());
         }
 
         int nextStreak;
@@ -344,7 +354,283 @@ public class CheckInManager {
             // 設定在昨日週期內（< currentCycleStart），保留今日正常簽到資格
             nextEpoch = Math.max(data.lastCheckInEpoch(), prevCycleStart + 1000L);
         }
-        return new PlayerCheckInData(data.uuid(), targetName, nextStreak, nextTotal, nextEpoch);
+        return new PlayerCheckInData(data.uuid(), targetName, nextStreak, nextTotal, nextEpoch, data.makeupCards());
+    }
+
+    /**
+     * 玩家使用補簽卡對指定過去日期進行補簽（支援系統額度與實體卡片並行扣除、漸進消耗公式與連續天數接續）。
+     */
+    public void attemptPlayerMakeup(Player player, LocalDate targetDate, Runnable onFinished) {
+        Runnable done = onFinished != null ? onFinished : () -> {};
+        if (!configManager.isMakeupEnabled()) {
+            messageManager.send(player, "makeup.disabled");
+            done.run();
+            return;
+        }
+        LocalDate today = getCurrentUtcDate();
+        if (targetDate == null || !targetDate.isBefore(today)) {
+            messageManager.send(player, "makeup.invalid-date");
+            done.run();
+            return;
+        }
+        int maxDays = configManager.getMaxMakeupDays();
+        long daysAgo = ChronoUnit.DAYS.between(targetDate, today);
+        if (maxDays > 0 && daysAgo > maxDays) {
+            messageManager.send(player, "makeup.too-old", Map.of("%days%", String.valueOf(maxDays)));
+            done.run();
+            return;
+        }
+        if (makeupCardService == null) {
+            done.run();
+            return;
+        }
+
+        UUID uuid = player.getUniqueId();
+        String name = player.getName();
+        if (!inFlightPlayers.add(uuid)) {
+            done.run();
+            return;
+        }
+
+        databaseManager.loadPlayer(uuid, name).thenCombine(databaseManager.loadCheckInHistory(uuid), (data, history) -> {
+            return new Object[]{data, history};
+        }).whenComplete((pair, loadEx) -> {
+            if (loadEx != null || pair == null || pair[0] == null) {
+                inFlightPlayers.remove(uuid);
+                plugin.getLogger().severe("Aborted player makeup due to DB load failure for " + uuid
+                        + (loadEx != null ? ": " + loadEx.getMessage() : ""));
+                if (plugin.isEnabled()) {
+                    Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                        if (player.isOnline()) messageManager.send(player, "shop.db-error");
+                        done.run();
+                    });
+                }
+                return;
+            }
+            PlayerCheckInData data = (PlayerCheckInData) pair[0];
+            @SuppressWarnings("unchecked")
+            Map<LocalDate, Boolean> history = (Map<LocalDate, Boolean>) pair[1];
+
+            if (!plugin.isEnabled()) {
+                inFlightPlayers.remove(uuid);
+                return;
+            }
+            Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+                if (!player.isOnline() || !plugin.isEnabled()) {
+                    inFlightPlayers.remove(uuid);
+                    return;
+                }
+                if (isDateAlreadyCheckedIn(data, history, targetDate)) {
+                    inFlightPlayers.remove(uuid);
+                    messageManager.send(player, "makeup.already-checked", Map.of("%date%", targetDate.toString()));
+                    done.run();
+                    return;
+                }
+
+                Set<LocalDate> makeupDates = new HashSet<>();
+                for (Map.Entry<LocalDate, Boolean> entry : history.entrySet()) {
+                    if (Boolean.TRUE.equals(entry.getValue())) {
+                        makeupDates.add(entry.getKey());
+                    }
+                }
+                int consecutiveMakeup = MakeupCardService.countAdjacentMakeupDays(makeupDates, targetDate);
+                int cost = MakeupCardService.computeMakeupCost(
+                        configManager.getMakeupCostFormula(), consecutiveMakeup, data.streak(), data.totalDays()
+                );
+
+                int invCards = makeupCardService.countInventoryCards(player);
+                String storageMode = configManager.getMakeupStorageMode();
+                MakeupCardService.ConsumptionPlan plan = MakeupCardService.planConsumption(
+                        storageMode, data.makeupCards(), invCards, cost
+                );
+                if (plan == null) {
+                    inFlightPlayers.remove(uuid);
+                    int available = switch (storageMode) {
+                        case "SYSTEM" -> data.makeupCards();
+                        case "ITEM" -> invCards;
+                        default -> data.makeupCards() + invCards;
+                    };
+                    messageManager.send(player, "makeup.insufficient-cards", Map.of(
+                            "%cost%", String.valueOf(cost),
+                            "%available%", String.valueOf(available)
+                    ));
+                    done.run();
+                    return;
+                }
+
+                if (plan.fromInventory() > 0) {
+                    int removed = makeupCardService.removeInventoryCards(player, plan.fromInventory());
+                    if (removed < plan.fromInventory()) {
+                        if (removed > 0) {
+                            makeupCardService.givePhysicalCards(player, removed);
+                        }
+                        inFlightPlayers.remove(uuid);
+                        messageManager.send(player, "makeup.insufficient-cards", Map.of(
+                                "%cost%", String.valueOf(cost),
+                                "%available%", String.valueOf(data.makeupCards() + removed)
+                        ));
+                        done.run();
+                        return;
+                    }
+                }
+
+                long nowMillis = System.currentTimeMillis();
+                int newSystemCards = Math.max(0, data.makeupCards() - plan.fromSystem());
+                PlayerCheckInData updated = computeDateMakeupData(data, name, targetDate, today, history, newSystemCards, nowMillis);
+
+                databaseManager.recordCheckInHistory(uuid, targetDate, true)
+                        .thenCompose(inserted -> databaseManager.savePlayer(updated))
+                        .whenComplete((ignored, saveEx) -> {
+                            if (saveEx != null) {
+                                databaseManager.deleteCheckInHistoryDate(uuid, targetDate);
+                                inFlightPlayers.remove(uuid);
+                                plugin.getLogger().severe("Failed to save player makeup for " + uuid + ": " + saveEx.getMessage());
+                                if (plugin.isEnabled()) {
+                                    Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                                        if (player.isOnline()) {
+                                            if (plan.fromInventory() > 0) {
+                                                makeupCardService.givePhysicalCards(player, plan.fromInventory());
+                                            }
+                                            messageManager.send(player, "shop.db-error");
+                                        }
+                                        done.run();
+                                    });
+                                }
+                                return;
+                            }
+                            updateCache(updated);
+                            if (!plugin.isEnabled()) {
+                                inFlightPlayers.remove(uuid);
+                                return;
+                            }
+                            Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                                try {
+                                    if (player.isOnline()) {
+                                        messageManager.send(player, "makeup.success", Map.of(
+                                                "%date%", targetDate.toString(),
+                                                "%cost%", String.valueOf(cost),
+                                                "%streak%", String.valueOf(updated.streak()),
+                                                "%total%", String.valueOf(updated.totalDays())
+                                        ));
+                                        if (configManager.isMakeupGrantRewards()) {
+                                            rewardManager.grantRewards(player, updated.streak(), updated.totalDays());
+                                        }
+                                        webhookService.sendLocalizedEvent(
+                                                "check-in",
+                                                "discord.player-makeup",
+                                                0xFFAA00,
+                                                Map.of(
+                                                        "%player%", name,
+                                                        "%date%", targetDate.toString(),
+                                                        "%cost%", String.valueOf(cost),
+                                                        "%streak%", String.valueOf(updated.streak()),
+                                                        "%total%", String.valueOf(updated.totalDays())
+                                                )
+                                        );
+                                    }
+                                    done.run();
+                                } finally {
+                                    inFlightPlayers.remove(uuid);
+                                }
+                            });
+                        });
+            });
+        }).exceptionally(ex -> {
+            inFlightPlayers.remove(uuid);
+            plugin.getLogger().severe("Unexpected error in attemptPlayerMakeup for " + uuid + ": " + ex.getMessage());
+            return null;
+        });
+    }
+
+    /**
+     * 判斷指定日期是否已在歷史紀錄或既有連續區間內簽到過。
+     */
+    public static boolean isDateAlreadyCheckedIn(PlayerCheckInData data, Map<LocalDate, Boolean> history, LocalDate targetDate) {
+        if (history != null && history.containsKey(targetDate)) {
+            return true;
+        }
+        if (data != null && data.lastCheckInEpoch() > 0 && data.streak() > 0) {
+            LocalDate lastDate = Instant.ofEpochMilli(data.lastCheckInEpoch()).atZone(ZoneOffset.UTC).toLocalDate();
+            LocalDate streakStart = lastDate.minusDays(data.streak() - 1L);
+            return !targetDate.isBefore(streakStart) && !targetDate.isAfter(lastDate);
+        }
+        return false;
+    }
+
+    /**
+     * 計算指定日期補簽後的玩家簽到資料（重算連續天數、累積天數與不鎖死今日簽到的 lastCheckInEpoch）。
+     */
+    public static PlayerCheckInData computeDateMakeupData(
+            PlayerCheckInData data,
+            String playerName,
+            LocalDate targetDate,
+            LocalDate today,
+            Map<LocalDate, Boolean> existingHistory,
+            int newSystemCards,
+            long nowMillis
+    ) {
+        Set<LocalDate> allDates = new HashSet<>();
+        if (existingHistory != null) {
+            allDates.addAll(existingHistory.keySet());
+        }
+        LocalDate existingLastDate = null;
+        if (data.lastCheckInEpoch() > 0) {
+            existingLastDate = Instant.ofEpochMilli(data.lastCheckInEpoch()).atZone(ZoneOffset.UTC).toLocalDate();
+            if (data.streak() > 0) {
+                for (int i = 0; i < data.streak(); i++) {
+                    allDates.add(existingLastDate.minusDays(i));
+                }
+            } else {
+                allDates.add(existingLastDate);
+            }
+        }
+        allDates.add(targetDate);
+
+        int nextStreak;
+        if (allDates.contains(today)) {
+            nextStreak = countBackwardStreak(allDates, today);
+        } else if (allDates.contains(today.minusDays(1))) {
+            nextStreak = countBackwardStreak(allDates, today.minusDays(1));
+        } else {
+            // 今日與昨日皆未簽到：計算包含 targetDate 的連續區段長度，並取與舊 streak 較合理值
+            int segmentLen = countContiguousSegment(allDates, targetDate);
+            nextStreak = Math.max(segmentLen, 1);
+        }
+
+        int nextTotal = data.totalDays() + 1;
+        long nextEpoch = data.lastCheckInEpoch();
+        if (existingLastDate == null || targetDate.isAfter(existingLastDate)) {
+            // 設為目標日期 UTC 12:00，確保早於今日週期起點（不鎖死今日簽到），且若為昨日則能無縫銜接今日
+            long targetNoon = targetDate.atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli();
+            nextEpoch = Math.min(targetNoon, Math.max(1L, nowMillis - 1000L));
+        }
+        return new PlayerCheckInData(data.uuid(), playerName, nextStreak, nextTotal, nextEpoch, Math.max(0, newSystemCards));
+    }
+
+    private static int countBackwardStreak(Set<LocalDate> dates, LocalDate anchor) {
+        int count = 0;
+        LocalDate cursor = anchor;
+        while (dates.contains(cursor)) {
+            count++;
+            cursor = cursor.minusDays(1);
+        }
+        return count;
+    }
+
+    private static int countContiguousSegment(Set<LocalDate> dates, LocalDate pivot) {
+        if (!dates.contains(pivot)) return 0;
+        int count = 1;
+        LocalDate cursor = pivot.minusDays(1);
+        while (dates.contains(cursor)) {
+            count++;
+            cursor = cursor.minusDays(1);
+        }
+        cursor = pivot.plusDays(1);
+        while (dates.contains(cursor)) {
+            count++;
+            cursor = cursor.plusDays(1);
+        }
+        return count;
     }
 
     public void resetPlayer(UUID uuid, String targetName, String adminName, Runnable onDone) {

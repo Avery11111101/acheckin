@@ -38,6 +38,8 @@ class LimitFormulaEvaluatorTest {
         assertTrue(LimitFormulaEvaluator.isValidFormula("0"));
         assertTrue(LimitFormulaEvaluator.isValidFormula("({streak} - 1) + 5"));
         assertTrue(LimitFormulaEvaluator.isValidFormula("({streak} + {total_days}) / 2"));
+        assertTrue(LimitFormulaEvaluator.isValidFormula("1 + {consecutive_makeup}"));
+        assertEquals(3, LimitFormulaEvaluator.evaluate("1 + {consecutive_makeup}", 5, 10, 2));
 
         assertFalse(LimitFormulaEvaluator.isValidFormula(""));
         assertFalse(LimitFormulaEvaluator.isValidFormula("-1"));

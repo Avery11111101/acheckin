@@ -30,6 +30,34 @@ check-in:
     # 登入後延遲發送提醒的 tick 數（20 ticks = 1 秒）
     delay-ticks: 20
 
+makeup:
+  # 是否啟用玩家補簽卡機制
+  enabled: true
+  # 補簽卡儲存模式：
+  #   BOTH   - 並行模式（預設）：系統額度與實體卡片並存，實體卡可交易轉售，右鍵開啟日曆、Shift+右鍵存入系統
+  #   SYSTEM - 全系統模式：玩家獲得實體補簽卡時自動吸收轉入系統額度
+  #   ITEM   - 全實體模式：僅維持實體物品形態
+  storage-mode: "BOTH"
+  # 補簽成功時是否發放對應簽到獎勵與里程碑（預設 true）
+  grant-rewards: true
+  # 最多可補簽幾天內的漏簽（0 = 不限天數，預設 0）
+  max-makeup-days: 0
+  # 漸進補簽卡消耗公式（支援變數：{consecutive_makeup} 相鄰已補簽連續天數、{streak}、{total_days}）
+  # 預設 "1 + {consecutive_makeup}"（單天 1 張，連續第 2 天 2 張、第 3 天 3 張；設為 "1" 則固定 1 張）
+  cost-formula: "1 + {consecutive_makeup}"
+  # 實體補簽卡物品外觀
+  item:
+    material: "PAPER"
+    name: "<gold><bold>補簽卡</bold></gold>"
+    lore:
+      - "<gray>可用於補簽過去漏簽的日期</gray>"
+      - "<yellow>右鍵</yellow><gray>：開啟簽到日曆進行補簽</gray>"
+      - "<yellow>Shift + 右鍵</yellow><gray>：存入系統補簽卡額度</gray>"
+    custom-model-data: 0
+    item-model: ""
+    glow: true
+    item-base64: ""
+
 gift-box:
   # 是否啟用實體禮物盒功能
   enabled: true

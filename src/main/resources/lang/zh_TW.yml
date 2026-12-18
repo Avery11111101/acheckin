@@ -76,7 +76,27 @@ admin:
   makeup-success: "<green>已為 <yellow>%player%</yellow> 完成補簽（連續：%streak% 天，累積：%total% 天）。</green>"
   reset-success: "<yellow>已重設 <white>%player%</white> 的簽到紀錄。</yellow>"
   reset-cooldown-success: "<green>已重置 <yellow>%player%</yellow> 的簽到冷卻（保留連續與累積天數），現在可立即簽到。</green>"
-  usage: "<yellow>用法：/acheckin \\<status|calendar|menu|shop|preview \\<禮包>|admin \\<edit|gui|makeup|reset|resetcooldown|reload|givebox>|update [check|latest|prerelease|tag]></yellow>"
+  makeupcard-give: "<green>已給予 <yellow>%player%</yellow> <white>%amount%</white> 張補簽卡（<aqua>%type%</aqua>）。</green>"
+  makeupcard-remove: "<yellow>已從 <white>%player%</white> 移除 <white>%amount%</white> 張補簽卡（<aqua>%type%</aqua>）。</yellow>"
+  makeupcard-set: "<green>已將 <yellow>%player%</yellow> 的系統補簽卡額度設為 <white>%amount%</white> 張。</green>"
+  makeupcard-info: "<aqua>%player%</aqua> <gray>的補簽卡狀態：系統額度 <gold>%system%</gold> 張｜背包實體 <gold>%item%</gold> 張｜總計 <yellow>%total%</yellow> 張。</gray>"
+  usage: "<yellow>用法：/acheckin \\<status|calendar|menu|makeup|shop|preview \\<禮包>|admin \\<edit|gui|makeup|makeupcard|reset|resetcooldown|reload|givebox>|update [check|latest|prerelease|tag]></yellow>"
+
+makeup:
+  disabled: "<red>玩家補簽卡機制目前已停用。</red>"
+  invalid-date: "<red>無效的補簽日期！請選擇今天以前的日期（格式：yyyy-MM-dd）。</red>"
+  too-old: "<red>該日期已超過允許補簽的天數上限（僅限最近 <yellow>%days%</yellow> 天內）。</red>"
+  already-checked: "<gray>日期 <white>%date%</white> 已經簽到或補簽過了。</gray>"
+  insufficient-cards: "<red>補簽卡不足！補簽該日期需要 <yellow>%cost%</yellow> 張，目前可用 <white>%available%</white> 張。</red>"
+  success: "<green>補簽成功！已補簽 <yellow>%date%</yellow>（消耗 <gold>%cost%</gold> 張補簽卡），目前連續：<gold>%streak%</gold> 天｜累積：<gold>%total%</gold> 天。</green>"
+  received: "<green>你獲得了 <gold>%amount%</gold> 張補簽卡（<aqua>%type%</aqua>）！</green>"
+  deposit-disabled-item-mode: "<red>伺服器目前為「純實體卡片」模式，無法存入系統額度。</red>"
+  deposit-invalid-amount: "<red>請輸入大於 0 的數量或 all。</red>"
+  deposit-none: "<yellow>你背包中目前沒有任何實體補簽卡。</yellow>"
+  deposit-success: "<green>已將 <gold>%amount%</gold> 張實體補簽卡存入系統額度！目前系統餘額：<yellow>%balance%</yellow> 張。</green>"
+  auto-absorbed: "<green>已自動將獲得的 <gold>%amount%</gold> 張補簽卡轉入系統額度！</green>"
+  type-system: "系統額度"
+  type-item: "實體卡片"
 
 shop:
   title: "<gold><bold>ACheckIn 禮包商店</bold></gold>"
@@ -113,14 +133,17 @@ shop:
 calendar:
   title: "<gold><bold>每日簽到日曆 (%month%)</bold></gold>"
   day-checked: "<green><bold>第 %day% 天（已簽到）</bold></green>"
+  day-makeup-checked: "<aqua><bold>第 %day% 天（已補簽）</bold></aqua>"
   day-today-available: "<yellow><bold>第 %day% 天（今日可簽到）</bold></yellow>"
   day-today-checked: "<green><bold>第 %day% 天（今日已完成）</bold></green>"
   day-missed: "<gray>第 %day% 天（未簽到）</gray>"
   day-future: "<dark_gray>第 %day% 天（尚未開放）</dark_gray>"
   day-click-checkin: "<green>點擊立即完成今日簽到！</green>"
+  day-click-makeup: "<gold>點擊消耗 <yellow>%cost%</yellow> 張補簽卡進行補簽</gold>"
   summary-title: "<aqua><bold>我的簽到統計</bold></aqua>"
   summary-streak: "<gray>目前連續簽到：<gold>%streak%</gold> 天</gray>"
   summary-total: "<gray>累積簽到天數：<gold>%total%</gold> 天</gray>"
+  summary-makeup-cards: "<gray>補簽卡：系統 <gold>%system%</gold>｜背包 <gold>%item%</gold>（共 <yellow>%total_cards%</yellow> 張）</gray>"
   summary-status: "<gray>今日狀態：%status%</gray>"
   milestone-next: "<gray>下一個里程碑：<yellow>%milestone%</yellow></gray>"
   shop-button: "<gold><bold>開啟禮包商店</bold></gold>"
@@ -653,6 +676,33 @@ admin-gui:
   err-invalid-id: "ID 僅限使用英文字母、數字、底線 (_) 與連字號 (-)"
   err-duplicate-id: "ID「%id%」已存在，請使用其他名稱"
   err-confirm-required: "請確實輸入 confirm 以確認刪除"
+  err-invalid-formula: "公式格式無效（支援 + - * / () 與 {consecutive_makeup}、{streak}、{total_days}）"
+  unit-unlimited: "不限"
+  unit-days: "%value% 天"
+  cfg-makeup-enabled: "玩家補簽卡機制"
+  cfg-makeup-storage-name: "<gold>補簽卡儲存模式</gold>"
+  cfg-makeup-storage-lore:
+    - "<gray>目前模式：<yellow>%value%</yellow></gray>"
+    - "<gray>BOTH：並行（預設）｜SYSTEM：自動入系統｜ITEM：純實體</gray>"
+    - "<green>點擊循環切換</green>"
+  cfg-makeup-rewards: "補簽發放簽到獎勵"
+  cfg-makeup-max-days-name: "<gold>最大可補簽天數（0=不限）</gold>"
+  cfg-makeup-formula-name: "<gold>補簽漸進消耗公式</gold>"
+  cfg-makeup-formula-lore:
+    - "<gray>目前公式：<yellow>%value%</yellow></gray>"
+    - "<gray>變數：{consecutive_makeup}、{streak}、{total_days}</gray>"
+    - "<green>點擊輸入新公式</green>"
+  prompt-makeup-max-days: "請輸入最大可補簽天數（0 代表不限天數）："
+  prompt-makeup-formula: "請輸入補簽消耗公式（例如 1 + {consecutive_makeup} 或 1）："
+  prompt-makeup-cards: "請輸入要附加發放的補簽卡數量（0 代表不發放，上限 1000）："
+  reward-makeup-cards-name: "<gold>附加補簽卡獎勵：<yellow>%amount% 張</yellow></gold>"
+  reward-makeup-cards-lore:
+    - "<gray>左鍵 +1｜右鍵 -1｜Shift+左鍵輸入數量</gray>"
+    - "<gray>發放時依 config 的 storage-mode 決定型態</gray>"
+  entry-makeup-cards-name: "<gold>附加補簽卡：<yellow>%amount% 張</yellow></gold>"
+  entry-makeup-cards-lore:
+    - "<gray>抽中或領取此項目時額外發放的補簽卡數</gray>"
+    - "<gray>左鍵 +1｜右鍵 -1｜Shift+左鍵輸入數量</gray>"
 
 updater:
   disabled: "<red>自動更新功能目前已停用。</red>"
@@ -681,6 +731,9 @@ discord:
   check-in:
     title: "每日簽到"
     description: "玩家：**%player%**\n連續簽到：`%streak%` 天｜累積簽到：`%total%` 天"
+  player-makeup:
+    title: "玩家使用補簽卡"
+    description: "玩家：**%player%**\n補簽日期：`%date%`｜消耗補簽卡：`%cost%` 張\n目前連續：`%streak%` 天｜累積：`%total%` 天"
   admin-makeup:
     title: "管理員補簽"
     description: "管理員：**%admin%**\n目標玩家：**%player%**\n目前連續：`%streak%` 天｜累積：`%total%` 天"
